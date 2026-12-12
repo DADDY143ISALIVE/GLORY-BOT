@@ -201,9 +201,6 @@ _DIRECT_NEXT_AT: float = 0.0
 _DIRECT_STRIKES: int = 0
 _DIRECT_LAST_429: float = 0.0
 _DIRECT_COOLDOWN_UNTIL: float = 0.0
-DIRECT_MAX_WAIT = 70       # seconds a launch may wait for the direct-IP cooldown (breaker max is 65s)
-DIRECT_429_RETRIES = 12    # extra attempts per bot after waiting out a 429 cooldown
-DIRECT_TOTAL_BUDGET = 600  # max seconds one launch keeps waiting/retrying before giving up
 
 
 def _acquire_direct_register_slot() -> Tuple[bool, int]:
@@ -1618,10 +1615,10 @@ class AccountGenerator:
                 with cb_lock:
                     callback(msg)
 
-        # Direct IP already cooling down: wait it out (bounded) instead of failing the whole launch
+        # Fail fast if direct IP is already in active 429 cooldown
         if proxy_cnt == 0:
             rem, msg_cd = get_cooldown_info()
-            if rem > DIRECT_MAX_WAIT:
+            if rem > 0:
                 cls.last_rate_limited = True
                 cls.last_error = msg_cd
                 _emit(f"[RATE-LIMIT] {msg_cd}")
@@ -1700,31 +1697,17 @@ class AccountGenerator:
                 except Exception:
                     pass
 
-        _t_start = time.time()
         if proxy_cnt == 0:
             # Direct-IP: run sequentially so the 1st 429 stops remaining slots immediately without worsening IP block
             for idx in range(1, target_count + 1):
-                got = None
-                for _pass in range(DIRECT_429_RETRIES + 1):
-                    rate_limited_flag[0] = False
-                    cls.last_rate_limited = False
-                    rem = get_cooldown_remaining()
-                    if _pass > 0 and (time.time() - _t_start) + rem > DIRECT_TOTAL_BUDGET:
-                        break
-                    if rem > 0:
-                        _emit(f"[RATE-LIMIT] Server is busy, waiting {rem}s then retrying bot #{idx} (no credits used)...")
-                        time.sleep(rem + 1.0 + random.uniform(0.2, 1.0))
-                    try:
-                        got = _worker(idx)
-                    except Exception as exc:
-                        errs.append(str(exc)[:120])
-                        break
-                    if got or not rate_limited_flag[0]:
-                        break
-                if got:
-                    results.append(got)
-                elif rate_limited_flag[0]:
+                if rate_limited_flag[0]:
                     break
+                try:
+                    acc = _worker(idx)
+                    if acc:
+                        results.append(acc)
+                except Exception as exc:
+                    errs.append(str(exc)[:120])
         else:
             pool = get_shared_generator_pool()
             futures = [pool.submit(_worker, idx) for idx in range(1, target_count + 1)]
