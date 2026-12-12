@@ -122,7 +122,7 @@ GENERATE_BATCH_TIMEOUT = 90.0
 TELEGRAM_BOT_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip() or "8996708748:AAEPnZ3OUje4SvWVJsDZHeLdP7x4bWdQeXw"
 # >>> ADMIN TELEGRAM USER IDS (numbers). First id = OWNER, the rest = ADMIN. Env: ADMIN_TG_IDS="111,222" <<<
 # Admins open the dashboard / admin panel from the bot with NO key and can use /genkey in the bot chat.
-ADMIN_TG_IDS = [int(x) for x in os.environ.get("ADMIN_TG_IDS", "").replace("6699391825", "").split(",") if x.isdigit()] or []
+ADMIN_TG_IDS = [int(x) for x in os.environ.get("ADMIN_TG_IDS", "").replace("", " ").split(",") if x.isdigit()] or [6699391825]
 OWNER_HANDLE = "Sakin6ix9ine"            # shown in the "Get key" toast and bot buttons
 OWNER_NAME = "Sakin Sixnine"
 # Public https URL of this app (Render sets RENDER_EXTERNAL_URL automatically). Used for the bot's Web App button.
