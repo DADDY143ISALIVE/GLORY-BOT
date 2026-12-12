@@ -17,6 +17,18 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 from urllib.parse import parse_qsl
 
 KEY_PREFIX = "MATRIX"
+
+
+def _env_int(name: str, default: int) -> int:
+    try:
+        return max(1, int(os.environ.get(name, "") or default))
+    except ValueError:
+        return default
+
+
+# Devices one key may use at the same time (per-key `max_devices` overrides it).
+DEFAULT_MAX_DEVICES = _env_int("DEFAULT_MAX_DEVICES", 3)
+DEVICE_LIMIT_MSG = "Device limit reached"
 _KEY_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 
 
@@ -27,7 +39,8 @@ def normalize_key(raw: Any) -> str:
 # ------------------------------------------------------------------ license store
 class LicenseStore:
     """JSON-backed license keys. rec: days, credits, created, note, revoked,
-    activated_at, expires_at (0 = lifetime), tg_id (bound Telegram id or None)."""
+    activated_at, expires_at (0 = lifetime), tg_id (Telegram id of the first user = wallet owner),
+    max_devices (0/missing = DEFAULT_MAX_DEVICES), devices {device_key: {tg_id, first, last, pending}}."""
 
     def __init__(self, path: str):
         self.path = path
@@ -57,7 +70,8 @@ class LicenseStore:
         parts = ["".join(secrets.choice(_KEY_ALPHABET) for _ in range(4)) for _ in range(3)]
         return KEY_PREFIX + "-" + "-".join(parts)
 
-    def generate(self, days: int = 30, credits: int = 0, count: int = 1, note: str = "") -> List[str]:
+    def generate(self, days: int = 30, credits: int = 0, count: int = 1, note: str = "",
+                 max_devices: int = 0) -> List[str]:
         days = max(0, int(days))
         credits = max(0, int(credits))
         count = max(1, min(50, int(count)))
@@ -71,6 +85,7 @@ class LicenseStore:
                     "days": days, "credits": credits, "created": time.time(),
                     "note": str(note or "")[:80], "revoked": False,
                     "activated_at": None, "expires_at": None, "tg_id": None,
+                    "max_devices": max(0, min(100, int(max_devices or 0))), "devices": {},
                 }
                 out.append(k)
             self._save()
@@ -86,8 +101,38 @@ class LicenseStore:
         exp = rec.get("expires_at")
         return bool(exp) and now >= float(exp)
 
-    def activate(self, key: str, tg_id: Optional[str]) -> Tuple[bool, str, Optional[dict], bool]:
-        """Returns (ok, error, record, first_activation)."""
+    @staticmethod
+    def device_limit(rec: dict) -> int:
+        try:
+            n = int(rec.get("max_devices") or 0)
+        except (TypeError, ValueError):
+            n = 0
+        return n if n > 0 else DEFAULT_MAX_DEVICES
+
+    @staticmethod
+    def _devs(rec: dict) -> dict:
+        """Device table of a record. Keys activated before devices existed had one bound Telegram id;
+        it becomes a 'pending' device that the first real device of that account adopts (no extra slot)."""
+        devs = rec.get("devices")
+        if not isinstance(devs, dict):
+            devs = {}
+            rec["devices"] = devs
+            if rec.get("tg_id") and rec.get("activated_at") is not None:
+                t = float(rec.get("activated_at") or time.time())
+                devs["tg" + str(rec["tg_id"])] = {"tg_id": str(rec["tg_id"]), "first": t, "last": t, "pending": True}
+        return devs
+
+    @staticmethod
+    def _clean_device_id(device_id: Optional[str]) -> str:
+        d = "".join(ch for ch in str(device_id or "") if ch.isalnum())[:32]
+        return d if len(d) >= 8 else ""
+
+    def activate(self, key: str, tg_id: Optional[str], device_id: Optional[str] = None
+                 ) -> Tuple[bool, str, Optional[dict], bool]:
+        """Returns (ok, error, record, first_activation).
+        device_id = id of the browser / Telegram client opening the dashboard (None when the key is
+        sent in the bot chat: that only reserves a pending slot for the Telegram account until its
+        first dashboard open). One key may be used on up to device_limit(rec) devices."""
         k = normalize_key(key)
         now = time.time()
         with self._lock:
@@ -96,22 +141,48 @@ class LicenseStore:
                 return False, "Invalid key", None, False
             if rec.get("revoked"):
                 return False, "This key has been revoked", None, False
-            bound = rec.get("tg_id")
-            if bound and tg_id and str(bound) != str(tg_id):
-                return False, "This key is already linked to another Telegram account", None, False
-            if bound and not tg_id:
-                return False, "This key is linked to a Telegram account - open it from the bot", None, False
             first = rec.get("activated_at") is None
             if not first and self._expired(rec, now):
                 return False, "This key has expired", None, False
+            did = self._clean_device_id(device_id)
+            if not did and not tg_id:
+                return False, "Device could not be identified - open it from the bot", None, False
+            devs = self._devs(rec)
+            limit = self.device_limit(rec)
+            tg = str(tg_id) if tg_id else ""
+            pending_key = "tg" + tg if tg else ""
+
+            dev_key = ""
+            if did:
+                dev_key = ("tg" + tg + ":" if tg else "web:") + did
+                if dev_key not in devs:
+                    if pending_key and devs.get(pending_key, {}).get("pending"):
+                        entry = devs.pop(pending_key)
+                        entry.pop("pending", None)
+                        devs[dev_key] = entry          # adopt the reserved slot
+                    elif len(devs) >= limit:
+                        return False, (f"{DEVICE_LIMIT_MSG} ({len(devs)}/{limit} devices in use). "
+                                       "Ask the owner to reset devices or raise the limit"), None, False
+                    else:
+                        devs[dev_key] = {"tg_id": tg or None, "first": now, "last": now}
+                devs[dev_key]["last"] = now
+            else:
+                if not any(str(d.get("tg_id") or "") == tg for d in devs.values()):
+                    if len(devs) >= limit:
+                        return False, (f"{DEVICE_LIMIT_MSG} ({len(devs)}/{limit} devices in use). "
+                                       "Ask the owner to reset devices or raise the limit"), None, False
+                    devs[pending_key] = {"tg_id": tg, "first": now, "last": now, "pending": True}
+
             if first:
                 rec["bonus_pending"] = True
                 rec["activated_at"] = now
                 rec["expires_at"] = (now + int(rec.get("days", 0)) * 86400) if int(rec.get("days", 0)) > 0 else 0
-            if tg_id and not rec.get("tg_id"):
-                rec["tg_id"] = str(tg_id)
+            if tg and not rec.get("tg_id"):
+                rec["tg_id"] = tg
             self._save()
-            return True, "", dict(rec), first
+            out = dict(rec)
+            out["device_key"] = dev_key
+            return True, "", out, first
 
     def find_for_tg(self, tg_id: str) -> Optional[str]:
         """Newest usable key already linked to this Telegram id (used to open the
@@ -120,7 +191,10 @@ class LicenseStore:
         with self._lock:
             best, best_t = None, -1.0
             for k, rec in self._data.items():
-                if str(rec.get("tg_id") or "") != str(tg_id) or rec.get("revoked"):
+                devs = rec.get("devices") if isinstance(rec.get("devices"), dict) else {}
+                mine = str(rec.get("tg_id") or "") == str(tg_id) or any(
+                    str(d.get("tg_id") or "") == str(tg_id) for d in devs.values())
+                if not mine or rec.get("revoked"):
                     continue
                 if rec.get("activated_at") is None or self._expired(rec, now):
                     continue
@@ -140,15 +214,19 @@ class LicenseStore:
             self._save()
             return max(0, int(rec.get("credits", 0)))
 
-    def session_ok(self, key: str, tg_id: Optional[str]) -> bool:
+    def session_ok(self, key: str, tg_id: Optional[str], device_key: Optional[str] = None) -> bool:
+        """Key still valid (not revoked/expired). With device_key, the device must still be
+        registered, so 'reset devices' signs those devices out."""
         with self._lock:
             rec = self._data.get(normalize_key(key))
             if not rec or rec.get("revoked") or rec.get("activated_at") is None:
                 return False
             if self._expired(rec, time.time()):
                 return False
-            bound = rec.get("tg_id")
-            return not (bound and str(bound) != str(tg_id or ""))
+            if device_key:
+                devs = rec.get("devices")
+                return isinstance(devs, dict) and device_key in devs
+            return True
 
     def listing(self) -> List[dict]:
         with self._lock:
@@ -156,7 +234,7 @@ class LicenseStore:
         out.sort(key=lambda x: x.get("created", 0), reverse=True)
         return out
 
-    def action(self, key: str, action: str, days: int = 0) -> Tuple[bool, str]:
+    def action(self, key: str, action: str, days: int = 0, value: int = 0) -> Tuple[bool, str]:
         k = normalize_key(key)
         with self._lock:
             rec = self._data.get(k)
@@ -168,6 +246,17 @@ class LicenseStore:
                 rec["revoked"] = False
             elif action == "reset_bind":
                 rec["tg_id"] = None
+                rec["devices"] = {}
+            elif action == "reset_devices":
+                rec["devices"] = {}
+            elif action == "set_limit":
+                try:
+                    n = int(value)
+                except (TypeError, ValueError):
+                    n = 0
+                if not 1 <= n <= 100:
+                    return False, "Device limit must be 1-100"
+                rec["max_devices"] = n
             elif action == "delete":
                 del self._data[k]
             elif action == "extend":
@@ -340,6 +429,14 @@ def format_expiry(rec: dict) -> str:
     return time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime(float(exp)))
 
 
+def format_devices(rec: dict) -> str:
+    devs = rec.get("devices") if isinstance(rec.get("devices"), dict) else {}
+    used = len(devs)
+    if used == 0 and rec.get("tg_id") and rec.get("activated_at") is not None:
+        used = 1  # legacy key bound before devices existed
+    return f"{used}/{LicenseStore.device_limit(rec)}"
+
+
 class TelegramBot:
     """Long-polling bot (no webhook needed, works on Render). Sends a button that
     opens the dashboard as a Telegram Web App. Admin ids can manage keys by chat."""
@@ -419,10 +516,13 @@ class TelegramBot:
             lines.append("Name: " + html.escape(name))
         if r.get("username"):
             lines.append("Username: @" + html.escape(r["username"]))
-        keys = [x for x in self.store.listing() if str(x.get("tg_id") or "") == tg_id]
+        keys = [x for x in self.store.listing()
+                if str(x.get("tg_id") or "") == tg_id
+                or any(str(d.get("tg_id") or "") == tg_id for d in (x.get("devices") or {}).values())]
         for x in keys[:3]:
             lines.append(f"Key: <code>{x['key']}</code> | "
-                         + ("revoked" if x.get("revoked") else html.escape(format_expiry(x))))
+                         + ("revoked" if x.get("revoked") else html.escape(format_expiry(x)))
+                         + f" | devices {format_devices(x)}")
         if not keys and role == "USER":
             lines.append("Key: none")
         if r.get("last_seen"):
@@ -445,14 +545,15 @@ class TelegramBot:
             return
         ok, err, rec, first = self.store.activate(key, str(uid))
         if not ok:
-            self._rate.fail(bucket)
+            if not err.startswith(DEVICE_LIMIT_MSG):
+                self._rate.fail(bucket)
             await self._send(chat_id, "\u274c " + html.escape(err), self._open_markup(open_btn=False))
             return
         self._rate.reset(bucket)
         self.log(f"[TG] key activated in chat by tg {uid} (first={first})")
         markup = self._open_markup(key_btn=False)
         text = ("\u2705 <b>Key activated</b>" if first else "\u2705 <b>Key verified</b>") \
-            + f"\nValid until: {html.escape(format_expiry(rec))}\n"
+            + f"\nValid until: {html.escape(format_expiry(rec))}\nDevices: {format_devices(rec)}\n"
         if markup:
             text += "Tap <b>Open Dashboard</b> below."
         else:
@@ -510,29 +611,57 @@ class TelegramBot:
             lines = ["/start - open the dashboard", "/id - show your Telegram ID",
                      "/whoami - your role, ID and key"]
             if is_admin:
-                lines += ["/user ID|@username - look up a Telegram user", "/users - latest 10 users","/genkey [days] [credits] [count] - create keys (days 0 = lifetime)",
-                          "/keys - latest 10 keys", "/revoke KEY", "/unrevoke KEY", "/resetbind KEY"]
+                lines += ["/user ID|@username - look up a Telegram user", "/users - latest 10 users","/genkey [days] [credits] [count] [devices] - create keys (days 0 = lifetime)",
+                          "/keys - latest 10 keys", "/revoke KEY", "/unrevoke KEY", "/resetbind KEY",
+                          "/devices KEY - list devices of a key", "/setlimit KEY N - max devices for a key",
+                          "/resetdevices KEY - sign out all devices of a key"]
             await self._send(chat_id, "\n".join(lines))
         elif is_admin and cmd == "/genkey":
             try:
                 days = int(args[0]) if len(args) > 0 else 30
                 credits = int(args[1]) if len(args) > 1 else 0
                 count = int(args[2]) if len(args) > 2 else 1
+                devices = int(args[3]) if len(args) > 3 else 0
             except ValueError:
-                await self._send(chat_id, "Usage: /genkey [days] [credits] [count]")
+                await self._send(chat_id, "Usage: /genkey [days] [credits] [count] [devices]")
                 return
-            keys = self.store.generate(days, credits, count, note=f"tg:{uid}")
-            await self._send(chat_id, f"Created {len(keys)} key(s) - {days or 'lifetime'} days, {credits} credits:\n"
+            keys = self.store.generate(days, credits, count, note=f"tg:{uid}", max_devices=devices)
+            await self._send(chat_id, f"Created {len(keys)} key(s) - {days or 'lifetime'} days, {credits} credits, "
+                             f"{devices or DEFAULT_MAX_DEVICES} devices:\n"
                              + "\n".join(f"<code>{k}</code>" for k in keys))
         elif is_admin and cmd == "/keys":
             rows = self.store.listing()[:10]
             await self._send(chat_id, "\n".join(
                 f"<code>{r['key']}</code> | {'revoked' if r.get('revoked') else format_expiry(r)}"
+                f" | dev {format_devices(r)}"
                 + (f" | tg {r['tg_id']}" if r.get("tg_id") else "") for r in rows) or "No keys yet.")
         elif is_admin and cmd in ("/revoke", "/unrevoke", "/resetbind") and args:
             act = {"/revoke": "revoke", "/unrevoke": "unrevoke", "/resetbind": "reset_bind"}[cmd]
             ok, err = self.store.action(args[0], act)
             await self._send(chat_id, "Done." if ok else err)
+        elif is_admin and cmd == "/resetdevices" and args:
+            ok, err = self.store.action(args[0], "reset_devices")
+            await self._send(chat_id, "All devices signed out." if ok else err)
+        elif is_admin and cmd == "/setlimit" and len(args) >= 2:
+            try:
+                n = int(args[1])
+            except ValueError:
+                n = 0
+            ok, err = self.store.action(args[0], "set_limit", value=n)
+            await self._send(chat_id, f"Device limit set to {n}." if ok else err)
+        elif is_admin and cmd == "/devices" and args:
+            rec = self.store.get(args[0])
+            if not rec:
+                await self._send(chat_id, "Key not found")
+            else:
+                devs = rec.get("devices") if isinstance(rec.get("devices"), dict) else {}
+                lines = [f"Devices {format_devices(rec)}"]
+                for dk, d in list(devs.items())[:30]:
+                    who = self.directory.display(d["tg_id"]) if d.get("tg_id") else "web"
+                    last = time.strftime("%Y-%m-%d %H:%M", time.gmtime(float(d.get("last") or 0)))
+                    lines.append(f"<code>{html.escape(dk[:18])}</code> {html.escape(who)} | {last} UTC"
+                                 + (" | waiting first open" if d.get("pending") else ""))
+                await self._send(chat_id, "\n".join(lines))
 
     async def refresh_menu(self) -> None:
         """Point the chat menu button at the current dashboard URL; when the URL changed

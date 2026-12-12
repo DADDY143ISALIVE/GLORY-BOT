@@ -116,7 +116,7 @@ os.makedirs(ASSETS_DIR, exist_ok=True)
 TOKEN_CACHE_TTL = 21600
 ADMIN_PASSWORD = os.environ.get("ADMIN_PASSWORD", "SAKIN143")
 OWNER_PASSWORD = os.environ.get("OWNER_PASSWORD", "SAKIN69")
-GENERATE_BATCH_TIMEOUT = 90.0
+GENERATE_BATCH_TIMEOUT = 660.0
 
 # ==================== MATRIX GLORY BOT — TELEGRAM & LICENSE CONFIG ====================
 # >>> PASTE YOUR TELEGRAM BOT TOKEN HERE (from @BotFather), or set env TELEGRAM_BOT_TOKEN on Render <<<
@@ -715,7 +715,7 @@ def _current_user(request):
         _sessions.pop(token, None)
         return None
     lic = sess.get("license_key")
-    if lic and not LICENSES.session_ok(lic, sess.get("tg_id")):
+    if lic and not LICENSES.session_ok(lic, sess.get("tg_id"), sess.get("device_key")):
         _sessions.pop(token, None)
         return None
     return sess
@@ -3399,7 +3399,7 @@ async def api_start_guild(request):
     # Fast-fail before reserving credits or opening launch progress if direct IP is in 429 cooldown
     if get_proxy_count() == 0:
         rem, msg_cd = get_cooldown_info()
-        if rem > 0:
+        if rem > 70:  # short cooldowns are waited out inside the generator
             return aiohttp.web.json_response({"ok": False, "error": msg_cd, "cooldown": rem})
 
     launch_id = secrets.token_hex(6)
@@ -4645,6 +4645,18 @@ def _client_ip(request) -> str:
     return fwd or request.remote or "?"
 
 
+def _device_id(request) -> str:
+    """Long-lived random id of this browser / Telegram client (cookie), used for the per-key device limit."""
+    d = "".join(ch for ch in str(request.cookies.get("mx_did") or "") if ch.isalnum())[:32]
+    return d if len(d) >= 8 else secrets.token_hex(8)
+
+
+def _set_device_cookie(request, resp, did: str) -> None:
+    https = request.headers.get("X-Forwarded-Proto", request.scheme) == "https"
+    resp.set_cookie("mx_did", did, max_age=86400 * 400, httponly=True,
+                    samesite="None" if https else "Lax", secure=https)
+
+
 def _set_session_cookie(request, resp, tok: str, max_age: int) -> None:
     https = request.headers.get("X-Forwarded-Proto", request.scheme) == "https"
     # SameSite=None+Secure is required for cookies inside the Telegram Web App frame.
@@ -4677,16 +4689,21 @@ async def api_key_login(request):
     if len(key) < 8:
         _KEY_RATE.fail(ip)
         return aiohttp.web.json_response({"ok": False, "error": "Enter your license key"})
-    ok, err, lic, first = LICENSES.activate(key, tg_id)
+    did = _device_id(request)
+    ok, err, lic, first = LICENSES.activate(key, tg_id, did)
     if not ok:
-        _KEY_RATE.fail(ip)
+        if not err.startswith(matrix_auth.DEVICE_LIMIT_MSG):  # a valid key at its device limit is not a wrong guess
+            _KEY_RATE.fail(ip)
         return aiohttp.web.json_response({"ok": False, "error": err})
     _KEY_RATE.reset(ip)
-    return _start_key_session(request, key, tg_id)
+    return _start_key_session(request, key, tg_id, did, lic.get("device_key"))
 
 
-def _start_key_session(request, key: str, tg_id: Optional[str]):
-    username = ("tg" + tg_id) if tg_id else ("k" + hashlib.sha256(key.encode()).hexdigest()[:10])
+def _start_key_session(request, key: str, tg_id: Optional[str], did: str = "", device_key: str = ""):
+    # One wallet (credits, guilds) per key, shared by all its devices: named after the first Telegram
+    # account that used the key (keeps older accounts working), else after the key itself.
+    owner_tg = str((LICENSES.get(key) or {}).get("tg_id") or "")
+    username = ("tg" + owner_tg) if owner_tg else ("k" + hashlib.sha256(key.encode()).hexdigest()[:10])
     with _DATA_LOCK:
         users = load_users()
         rec = users.get(username)
@@ -4698,13 +4715,15 @@ def _start_key_session(request, key: str, tg_id: Optional[str]):
         else:
             rec["credits"] = int(rec.get("credits", 0)) + bonus
         rec["license_key"] = key
-        rec["tg_id"] = tg_id
+        rec["tg_id"] = owner_tg or tg_id
         save_users(users)
     tok = _make_session_token()
     _sessions[tok] = {"username": username, "is_admin": False, "created": time.time(),
-                      "license_key": key, "tg_id": tg_id}
+                      "license_key": key, "tg_id": tg_id, "device_key": device_key}
     resp = aiohttp.web.json_response({"ok": True, "license": _license_public(key)})
     _set_session_cookie(request, resp, tok, 86400 * 7)
+    if did:
+        _set_device_cookie(request, resp, did)
     return resp
 
 
@@ -4724,7 +4743,11 @@ async def api_tg_auto(request):
     key = LICENSES.find_for_tg(tg_id)
     if not key:
         return aiohttp.web.json_response({"ok": False, "error": "No active key on this Telegram account"})
-    return _start_key_session(request, key, tg_id)
+    did = _device_id(request)
+    ok, err, lic, _first = LICENSES.activate(key, tg_id, did)
+    if not ok:
+        return aiohttp.web.json_response({"ok": False, "error": err})
+    return _start_key_session(request, key, tg_id, did, lic.get("device_key"))
 
 
 async def api_tg_admin(request):
@@ -4752,7 +4775,8 @@ async def api_admin_licenses(request):
     s = _current_user(request)
     if not s or not s.get("is_admin"):
         return aiohttp.web.json_response({"ok": False, "error": "Unauthorized"})
-    return aiohttp.web.json_response({"ok": True, "licenses": LICENSES.listing()})
+    return aiohttp.web.json_response({"ok": True, "licenses": LICENSES.listing(),
+                                      "default_devices": matrix_auth.DEFAULT_MAX_DEVICES})
 
 
 async def api_admin_license_create(request):
@@ -4764,9 +4788,10 @@ async def api_admin_license_create(request):
         days = int(body.get("days", 30))
         credits = int(body.get("credits", 0))
         count = int(body.get("count", 1))
+        max_devices = int(body.get("max_devices", 0) or 0)
     except (TypeError, ValueError):
         return aiohttp.web.json_response({"ok": False, "error": "Invalid numbers"})
-    keys = LICENSES.generate(days, credits, count, str(body.get("note") or ""))
+    keys = LICENSES.generate(days, credits, count, str(body.get("note") or ""), max_devices)
     bot_state.log(f"[LICENSE] {len(keys)} key(s) created ({days or 'lifetime'}d, {credits} credits)", "success")
     return aiohttp.web.json_response({"ok": True, "keys": keys})
 
@@ -4780,7 +4805,11 @@ async def api_admin_license_action(request):
         days = int(body.get("days", 0) or 0)
     except (TypeError, ValueError):
         days = 0
-    ok, err = LICENSES.action(str(body.get("key") or ""), str(body.get("action") or ""), days)
+    try:
+        value = int(body.get("value", 0) or 0)
+    except (TypeError, ValueError):
+        value = 0
+    ok, err = LICENSES.action(str(body.get("key") or ""), str(body.get("action") or ""), days, value)
     return aiohttp.web.json_response({"ok": ok, "error": err} if not ok else {"ok": True})
 
 
