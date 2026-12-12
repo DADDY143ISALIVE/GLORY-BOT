@@ -376,12 +376,12 @@ img[src*="logo.png"], img[src*="guild-emblem"]{display:block!important;width:100
             </div>
         </div>
         <div class="card-body">
-            <div class="info"><i class="fa-solid fa-circle-info"></i><div>A key starts counting on first use and can be used on several devices up to its device limit (empty = default). Days = 0 means lifetime.</div></div>
+            <div class="info"><i class="fa-solid fa-circle-info"></i><div>A key starts counting on first use. It can be signed in on up to <b>Devices per key</b> devices at once (all share one credit balance). Days = 0 means lifetime.</div></div>
             <div class="eng-grid">
                 <div class="field"><label>Days (0 = lifetime)</label><input id="lc-days" type="number" min="0" max="3650" value="30"></div>
                 <div class="field"><label>Bonus credits</label><input id="lc-credits" type="number" min="0" max="100000" value="0"></div>
                 <div class="field"><label>Quantity (1-50)</label><input id="lc-count" type="number" min="1" max="50" value="1"></div>
-                <div class="field"><label>Max devices (0 = default)</label><input id="lc-devices" type="number" min="0" max="100" value="0"></div>
+                <div class="field"><label>Devices per key (1-100)</label><input id="lc-devices" type="number" min="1" max="100" value="1"></div>
                 <div class="field"><label>Note (buyer)</label><input id="lc-note" type="text" maxlength="80" placeholder="optional"></div>
             </div>
             <button class="btn" style="width:100%;justify-content:center" onclick="createLicense()"><i class="fa-solid fa-key"></i> Generate key(s)</button>
@@ -858,6 +858,26 @@ async function clearUsedCoupons(){
 }
 
 let _licFilter = "all";
+const _licOpen = new Set();
+function toggleDevs(key){
+    const box = document.getElementById("ld-" + key);
+    if(!box) return;
+    const open = box.style.display === "none";
+    box.style.display = open ? "block" : "none";
+    if(open) _licOpen.add(key); else _licOpen.delete(key);
+}
+function devRows(l){
+    const devs = l.devices || [];
+    if(!devs.length) return '<div class="row-meta"><span>No devices signed in yet</span></div>';
+    return devs.map(d => {
+        const last = d.last ? new Date(d.last * 1000).toISOString().slice(0, 16).replace("T", " ") : "-";
+        return `<div class="row-meta" style="align-items:center;justify-content:space-between;gap:8px;border-top:1px solid rgba(255,255,255,.06);padding-top:6px">
+            <span><b>${esc(d.label || "device")}</b> <code>${esc(String(d.id).slice(0, 10))}</code></span>
+            <span>${d.tg_id ? "TG " + esc(d.tg_id) + " \u00b7 " : ""}${esc(d.ip || "-")} \u00b7 ${last}</span>
+            <button class="adm-sm danger" onclick="licAction('${esc(l.key)}','remove_device',0,'${esc(d.id)}')">Remove</button>
+        </div>`;
+    }).join("");
+}
 function setLicFilter(mode, btn){
     _licFilter = mode;
     document.querySelectorAll("[data-lf]").forEach(b=>b.classList.remove("active"));
@@ -882,7 +902,6 @@ async function loadLicenses(){
         const r = await fetch("/api/admin/licenses");
         const d = await r.json();
         const box = document.getElementById("licenses-box");
-        if(d.default_devices) DEFAULT_DEV = d.default_devices;
         let list = d.ok ? (d.licenses || []) : [];
         if(_licFilter !== "all") list = list.filter(l=>licStatus(l) === _licFilter);
         if(!list.length){ box.innerHTML = '<div class="empty"><i class="fa-solid fa-key"></i>No matching keys</div>'; return; }
@@ -895,17 +914,19 @@ async function loadLicenses(){
                     <div class="row-code">${k}</div>
                     <div class="row-meta"><span><b>${st.toUpperCase()}</b></span><span>${esc(licWhen(l))}</span>
                         ${l.credits ? `<span><b>${l.credits}</b> credits</span>` : ""}
-                        <span>Devices <b>${devCount(l)}/${l.max_devices || DEFAULT_DEV}</b></span>
+                        <span>Devices <b>${(l.devices||[]).length}/${l.max_devices||1}</b></span>
                         ${l.tg_id ? `<span>TG <b>${esc(l.tg_id)}</b></span>` : ""}
                         ${l.note ? `<span>${esc(l.note)}</span>` : ""}
                     </div>
+                    <div id="ld-${k}" style="display:${_licOpen.has(l.key) ? "block" : "none"};margin-top:8px">${devRows(l)}</div>
                 </div>
                 <div class="adm-acts">
                     <button class="adm-sm" onclick="copyCode('${k}')"><i class="fa-solid fa-copy"></i>Copy</button>
                     <button class="adm-sm" onclick="licAction('${k}','extend',30)">+30d</button>
-                    <button class="adm-sm" onclick="setDevLimit('${k}', ${l.max_devices || DEFAULT_DEV})">Limit</button>
-                    <button class="adm-sm" onclick="licAction('${k}','reset_devices')">Reset devices</button>
-                    ${l.tg_id ? `<button class="adm-sm" onclick="licAction('${k}','reset_bind')">Unlink</button>` : ""}
+                    <button class="adm-sm" onclick="toggleDevs('${k}')"><i class="fa-solid fa-mobile-screen"></i>Devices</button>
+                    <button class="adm-sm" onclick="licAction('${k}','set_devices',0,${(l.max_devices||1) + 1})">+1 slot</button>
+                    ${(l.max_devices||1) > 1 && (l.devices||[]).length < (l.max_devices||1) ? `<button class="adm-sm" onclick="licAction('${k}','set_devices',0,${(l.max_devices||1) - 1})">-1 slot</button>` : ""}
+                    ${(l.devices||[]).length ? `<button class="adm-sm" onclick="licAction('${k}','clear_devices')">Reset devices</button>` : ""}
                     <button class="adm-sm ${l.revoked ? "" : "danger"}" onclick="licAction('${k}','${l.revoked ? "unrevoke" : "revoke"}')">${l.revoked ? "Restore" : "Revoke"}</button>
                     <button class="adm-sm danger" onclick="licAction('${k}','delete')"><i class="fa-solid fa-trash"></i></button>
                 </div>
@@ -918,12 +939,12 @@ async function createLicense(){
     const credits = parseInt(document.getElementById("lc-credits").value, 10) || 0;
     const count = Math.max(1, Math.min(50, parseInt(document.getElementById("lc-count").value, 10) || 1));
     const note = document.getElementById("lc-note").value.trim();
-    const max_devices = Math.max(0, Math.min(100, parseInt(document.getElementById("lc-devices").value, 10) || 0));
+    const devices = Math.max(1, Math.min(100, parseInt(document.getElementById("lc-devices").value, 10) || 1));
     const msg = document.getElementById("lc-msg");
     msg.className = "msg";
     if(isNaN(days) || days < 0){ toast("Days must be 0 or more", "error"); return; }
     try{
-        const r = await fetch("/api/admin/license/create", {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({days, credits, count, note, max_devices})});
+        const r = await fetch("/api/admin/license/create", {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({days, credits, count, note, devices})});
         const d = await r.json();
         if(d.ok){
             msg.className = "msg ok";
@@ -933,25 +954,11 @@ async function createLicense(){
         } else { msg.className = "msg err"; msg.innerText = "\u274c " + (d.error || "Failed"); }
     }catch(e){ toast("Network error", "error"); }
 }
-let DEFAULT_DEV = 3; // overwritten from the server (DEFAULT_MAX_DEVICES)
-function devCount(l){
-    const n = l.devices ? Object.keys(l.devices).length : 0;
-    return (!n && l.tg_id && l.activated_at) ? 1 : n;
-}
-async function setDevLimit(key, cur){
-    const v = parseInt(prompt("Max devices for " + key, String(cur)), 10);
-    if(isNaN(v)) return;
-    try{
-        const r = await fetch("/api/admin/license/action", {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({key, action:"set_limit", value: v})});
-        const d = await r.json();
-        toast(d.ok ? "Limit updated" : (d.error || "Failed"), d.ok ? "success" : "error");
-        loadLicenses();
-    }catch(e){ toast("Network error", "error"); }
-}
-async function licAction(key, action, days){
+async function licAction(key, action, days, arg){
     if(action === "delete" && !(await adminConfirm("Delete key", "Delete " + key + " permanently?"))) return;
+    if(action === "clear_devices" && !(await adminConfirm("Reset devices", "Sign out every device on " + key + "?"))) return;
     try{
-        const r = await fetch("/api/admin/license/action", {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({key, action, days: days || 0})});
+        const r = await fetch("/api/admin/license/action", {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({key, action, days: days || 0, arg: arg === undefined ? "" : String(arg)})});
         const d = await r.json();
         toast(d.ok ? "Done" : (d.error || "Failed"), d.ok ? "success" : "error");
         loadLicenses();
@@ -1045,8 +1052,8 @@ async function loadUsers(){
         if(!d.ok || !d.users || !d.users.length){ box.innerHTML = '<div class="empty"><i class="fa-solid fa-users"></i>No users yet</div>'; return; }
         box.innerHTML = d.users.map(u => `
             <div class="row" style="flex-wrap:wrap;gap:10px">
-                <div style="flex:1;min-width:150px"><div class="user-name">${esc(u.tg_name || u.username)} <span style="color:#b8b8b8;font-family:JetBrains Mono,monospace;font-size:12px">(${u.credits} cr)</span></div>
-                    <div class="user-meta">${u.tg_id ? "TG " + esc(u.tg_id) + " \u2022 " : ""}${esc(u.username)} \u2022 ${(u.guilds||[]).length} squads launched</div></div>
+                <div style="flex:1;min-width:150px"><div class="user-name">${esc(u.username)} <span style="color:#b8b8b8;font-family:JetBrains Mono,monospace;font-size:12px">(${u.credits} cr)</span></div>
+                    <div class="user-meta">${(u.guilds||[]).length} squads launched</div></div>
                 <div class="adm-acts">
                     <button class="adm-sm gold" type="button" onclick="admQuickCredit('${esc(u.username)}',10)">+10</button>
                     <button class="adm-sm" type="button" onclick="admQuickCredit('${esc(u.username)}',-10)">-10</button>
