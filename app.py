@@ -91,12 +91,13 @@ CURRENT_DIR = os.path.dirname(os.path.abspath(__file__))
 WEB_HOST = "0.0.0.0"
 WEB_PORT = int(os.environ.get("PORT", 20000))
 
-# Persistent storage root. On Render attach a Disk and set MATRIX_DATA_DIR=/var/data
-APP_DATA_DIR = os.path.abspath(os.environ.get("MATRIX_DATA_DIR") or os.environ.get("RAILWAY_VOLUME_MOUNT_PATH")
-                               or os.environ.get("DATA_DIR") or CURRENT_DIR)
+# Persistent storage root. Render: attach a Disk and set MATRIX_DATA_DIR=/var/data.
+# Railway: attach a Volume - RAILWAY_VOLUME_MOUNT_PATH is picked up automatically.
+APP_DATA_DIR = os.path.abspath(os.environ.get("MATRIX_DATA_DIR") or os.environ.get("DATA_DIR") or os.environ.get("RAILWAY_VOLUME_MOUNT_PATH") or CURRENT_DIR)
 os.makedirs(APP_DATA_DIR, exist_ok=True)
 
 ACCOUNTS_FILE = os.path.join(APP_DATA_DIR, "accounts.json")
+DATA_ACCOUNTS_FILE = os.path.join(APP_DATA_DIR, "data", "accounts.json")
 TOKEN_CACHE_FILE = os.path.join(APP_DATA_DIR, "token_cache.json")
 DEVICES_FILE = os.path.join(APP_DATA_DIR, "devices.json")
 GLORY_FILE = os.path.join(APP_DATA_DIR, "glory.json")
@@ -117,11 +118,11 @@ os.makedirs(ASSETS_DIR, exist_ok=True)
 TOKEN_CACHE_TTL = 21600
 ADMIN_PASSWORD = os.environ.get("ADMIN_PASSWORD", "SAKIN143")
 OWNER_PASSWORD = os.environ.get("OWNER_PASSWORD", "SAKIN69")
-GENERATE_BATCH_TIMEOUT = 90.0
+GENERATE_BATCH_TIMEOUT = 105.0
 
 # ==================== MATRIX GLORY BOT — TELEGRAM & LICENSE CONFIG ====================
 # >>> PASTE YOUR TELEGRAM BOT TOKEN HERE (from @BotFather), or set env TELEGRAM_BOT_TOKEN on Render <<<
-TELEGRAM_BOT_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip() or "8996708748:AAEPnZ3OUje4SvWVJsDZHeLdP7x4bWdQeXw"
+TELEGRAM_BOT_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip() or "8996708748:AAFswuuMod8VPtc87WMeQA_sUdPEhPMu6W0"
 # >>> ADMIN TELEGRAM USER IDS (numbers). First id = OWNER, the rest = ADMIN. Env: ADMIN_TG_IDS="111,222" <<<
 # Admins open the dashboard / admin panel from the bot with NO key and can use /genkey in the bot chat.
 ADMIN_TG_IDS = [int(x) for x in os.environ.get("ADMIN_TG_IDS", "").replace(" ", "").split(",") if x.isdigit()] or [6699391825]
@@ -164,7 +165,7 @@ TEAM_BOTS = 4
 START_MATCH_INTERVAL = 0.15
 NEW_MATCH_DELAY = 0.05
 MAX_MATCH_DURATION = 1500
-MATCH_IDLE_TIMEOUT = 30.0
+MATCH_IDLE_TIMEOUT = 15.0
 
 TEAM_PEER_WAIT_TIMEOUT = 10.0
 TEAM_CREATE_WAIT = 0.2
@@ -225,6 +226,8 @@ _DATA_LOCK = threading.RLock()
 _TOKEN_CACHE_LOCK = threading.RLock()
 _CLAN_HIST_LOCK = threading.RLock()
 _PENDING_CREDITS: Dict[str, int] = {}
+_REJOIN_COOLDOWN: Dict[str, float] = {}
+_WORKER_HEAL_COOLDOWN: Dict[str, float] = {}
 
 
 # ==================== TERMINAL OUTPUT & LOGGING ====================
@@ -443,9 +446,15 @@ import br_engine
 br_engine.set_bot_state(bot_state)
 
 
-# ==================== OWNER SETTINGS & GLORY PERSISTENCE ====================
+# ==================== OWNER SETTINGS & ENGINE TUNING PERSISTENCE ====================
 def load_settings() -> dict:
-    default = {"signup_credits": 20}
+    default = {
+        "signup_credits": 20,
+        "max_concurrent_matches": 0,   # 0 = Unlimited parallel matches for maximum glory speed
+        "match_idle_timeout": 15.0,    # Fast match cycle turnover
+        "match_search_timeout": 28.0,  # Fast re-queue on stalled search
+        "token_cache_ttl": 21600,
+    }
     with _DATA_LOCK:
         if not os.path.exists(SETTINGS_FILE):
             return dict(default)
@@ -468,6 +477,34 @@ def save_settings(settings: dict) -> None:
             os.replace(tmp, SETTINGS_FILE)
         except Exception:
             pass
+
+
+def apply_engine_settings_from_disk() -> None:
+    global MATCH_IDLE_TIMEOUT, TOKEN_CACHE_TTL
+    st = load_settings()
+    try:
+        br_engine.MAX_CONCURRENT_MATCHES = max(0, int(st.get("max_concurrent_matches", 0)))
+    except Exception:
+        br_engine.MAX_CONCURRENT_MATCHES = 0
+    try:
+        idle_t = max(8.0, float(st.get("match_idle_timeout", 15.0)))
+        br_engine.MATCH_IDLE_TIMEOUT = idle_t
+        MATCH_IDLE_TIMEOUT = idle_t
+    except Exception:
+        pass
+    try:
+        br_engine.MATCH_SEARCH_TIMEOUT = max(15.0, float(st.get("match_search_timeout", 28.0)))
+    except Exception:
+        pass
+    try:
+        ttl = max(300, int(st.get("token_cache_ttl", 21600)))
+        br_engine.TOKEN_CACHE_TTL = ttl
+        TOKEN_CACHE_TTL = ttl
+    except Exception:
+        pass
+
+
+apply_engine_settings_from_disk()
 
 
 def get_signup_credits() -> int:
@@ -686,7 +723,7 @@ def save_notices(notices: list):
 
 
 def load_accounts() -> list:
-    for p in (ACCOUNTS_FILE, os.path.join(APP_DATA_DIR, "data", "accounts.json")):
+    for p in (DATA_ACCOUNTS_FILE, ACCOUNTS_FILE):
         if os.path.exists(p):
             try:
                 with open(p, "r", encoding="utf-8") as f:
@@ -765,6 +802,31 @@ def save_team_file(clan_id: str, region: str, accounts: list, group_id: Optional
         os.replace(tmp, path)
         _invalidate_teams_memo()
         return gid
+
+
+def _update_team_clan_status(group_id: str, uid_str: str, joined: bool, msg: str = "") -> None:
+    with _DATA_LOCK:
+        path = os.path.join(TEAMS_DIR, f"group_{group_id}.json")
+        if not os.path.exists(path):
+            return
+        try:
+            with open(path, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            changed = False
+            for a in data.get("accounts", []):
+                if str(a.get("uid")) == str(uid_str) or str(a.get("account_id")) == str(uid_str):
+                    if bool(a.get("clan_joined")) != bool(joined) or str(a.get("clan_join_msg") or "") != str(msg):
+                        a["clan_joined"] = bool(joined)
+                        a["clan_join_msg"] = str(msg)
+                        changed = True
+            if changed:
+                tmp = path + ".tmp"
+                with open(tmp, "w", encoding="utf-8") as f:
+                    json.dump(data, f, indent=2)
+                os.replace(tmp, path)
+                _invalidate_teams_memo()
+        except Exception:
+            pass
 
 
 def load_all_team_files() -> list:
@@ -1999,53 +2061,54 @@ async def process_account_uid_pass(uid: str, password: str, region_override: Opt
     region = (region_override or "BD").upper()
     release_v, app_version, login_url = await _get_version_config_cached(region)
 
-    if os.path.exists(ACCOUNTS_FILE):
-        try:
-            with open(ACCOUNTS_FILE, "r", encoding="utf-8") as f:
-                acc_list = json.load(f)
-                if isinstance(acc_list, list):
-                    for acc in acc_list:
-                        if str(acc.get("uid")) == str(uid) and acc.get("jwt_token") and acc.get("functional_addrs"):
-                            ak = acc.get("aes_ak")
-                            if isinstance(ak, str) and ak:
-                                try:
-                                    ak = bytes.fromhex(ak)
-                                except Exception:
+    for acc_path in (DATA_ACCOUNTS_FILE, ACCOUNTS_FILE):
+        if os.path.exists(acc_path):
+            try:
+                with open(acc_path, "r", encoding="utf-8") as f:
+                    acc_list = json.load(f)
+                    if isinstance(acc_list, list):
+                        for acc in acc_list:
+                            if str(acc.get("uid")) == str(uid) and acc.get("jwt_token") and acc.get("functional_addrs"):
+                                ak = acc.get("aes_ak")
+                                if isinstance(ak, str) and ak:
+                                    try:
+                                        ak = bytes.fromhex(ak)
+                                    except Exception:
+                                        ak = AES_KEY
+                                elif not isinstance(ak, (bytes, bytearray)):
                                     ak = AES_KEY
-                            elif not isinstance(ak, (bytes, bytearray)):
-                                ak = AES_KEY
-                            iv = acc.get("iv_i")
-                            if isinstance(iv, str) and iv:
-                                try:
-                                    iv = bytes.fromhex(iv)
-                                except Exception:
+                                iv = acc.get("iv_i")
+                                if isinstance(iv, str) and iv:
+                                    try:
+                                        iv = bytes.fromhex(iv)
+                                    except Exception:
+                                        iv = AES_IV
+                                elif not isinstance(iv, (bytes, bytearray)):
                                     iv = AES_IV
-                            elif not isinstance(iv, (bytes, bytearray)):
-                                iv = AES_IV
-                            account_data = {
-                                "uid": str(uid),
-                                "password": password or str(acc.get("password")),
-                                "account_id": str(acc.get("account_id") or uid),
-                                "nickname": acc.get("name") or f"ᴍᴀᴛʀɪx{str(uid)[-4:]}",
-                                "region": (region_override or acc.get("region") or region).upper(),
-                                "level": int(acc.get("level", 2) or 2),
-                                "exp": int(acc.get("exp", 48) or 48),
-                                "likes": int(acc.get("likes", 0) or 0),
-                                "token": acc["jwt_token"],
-                                "server_url": _normalize_server_url(acc.get("server_url"), region),
-                                "functional_addrs": acc.get("functional_addrs"),
-                                "informational_addrs": acc.get("informational_addrs") or "202.81.106.13:39801",
-                                "access_token": acc.get("access_token", ""),
-                                "release_version": acc.get("release_version") or release_v,
-                                "client_version": acc.get("client_version") or app_version,
-                                "aes_ak": ak,
-                                "iv_i": iv,
-                                "server_time": int(acc.get("server_time") or time.time()),
-                            }
-                            cache_set(str(uid), account_data)
-                            return account_data
-        except Exception:
-            pass
+                                account_data = {
+                                    "uid": str(uid),
+                                    "password": password or str(acc.get("password")),
+                                    "account_id": str(acc.get("account_id") or uid),
+                                    "nickname": acc.get("name") or f"ᴍᴀᴛʀɪx{str(uid)[-4:]}",
+                                    "region": (region_override or acc.get("region") or region).upper(),
+                                    "level": int(acc.get("level", 2) or 2),
+                                    "exp": int(acc.get("exp", 48) or 48),
+                                    "likes": int(acc.get("likes", 0) or 0),
+                                    "token": acc["jwt_token"],
+                                    "server_url": _normalize_server_url(acc.get("server_url"), region),
+                                    "functional_addrs": acc.get("functional_addrs"),
+                                    "informational_addrs": acc.get("informational_addrs") or "202.81.106.13:39801",
+                                    "access_token": acc.get("access_token", ""),
+                                    "release_version": acc.get("release_version") or release_v,
+                                    "client_version": acc.get("client_version") or app_version,
+                                    "aes_ak": ak,
+                                    "iv_i": iv,
+                                    "server_time": int(acc.get("server_time") or time.time()),
+                                }
+                                cache_set(str(uid), account_data)
+                                return account_data
+            except Exception:
+                pass
 
     _BAN_CODES = {1013, 1014, 1015, 10013, 10014, 10015, 4026531857}
     _BAN_WORDS = ("ban", "suspend", "frozen", "freeze", "terminated", "blocked", "disabled", "restricted")
@@ -2054,6 +2117,24 @@ async def process_account_uid_pass(uid: str, password: str, region_override: Opt
         access_token = open_id = None
         platform = 4
         cli = _get_app_http_client()
+        lang = REGION_LANG.get(region, "en")
+
+        # Try modern v2 JSON token:grant first, then fallback to legacy form endpoint
+        hdrs_v2 = {
+            "Accept": "application/json",
+            "Content-Type": "application/json",
+            "User-Agent": f"GarenaMSDK/4.0.44(Xiaomi POCO X3;Android 12;{lang};{region};app {app_version} {GenConfig.GAME_VERSION_CODE};)",
+            "X-GA-SV": str(int(time.time())),
+            "ReleaseVersion": str(release_v or GenConfig.RELEASE_VER),
+        }
+        grant_v2 = {
+            "uid": int(uid) if str(uid).isdigit() else str(uid),
+            "password": password,
+            "client_id": 100067,
+            "client_secret": HEX_KEY,
+            "client_type": 2,
+            "response_type": "token",
+        }
         hdrs_grant = {
             "Host": "100067.connect.garena.com",
             "User-Agent": "Dalvik/2.1.0 (Linux; U; Android 12; SM-G998B Build/SP1A.210812.016)",
@@ -2070,11 +2151,20 @@ async def process_account_uid_pass(uid: str, password: str, region_override: Opt
             "client_id": "100067",
         }
         for attempt in range(4):
-            resp = await cli.post("https://100067.connect.garena.com/oauth/guest/token/grant", headers=hdrs_grant, data=grant_data)
-            if resp.status_code == 403:
-                return "BANNED"
+            resp = await cli.post("https://100067.connect.garena.com/api/v2/oauth/guest/token:grant", headers=hdrs_v2, json=grant_v2)
             if resp.status_code == 200:
                 rj = resp.json()
+                data_obj = rj.get("data") or rj
+                open_id = data_obj.get("open_id")
+                access_token = data_obj.get("access_token")
+                platform = data_obj.get("platform", 4)
+                if open_id and access_token:
+                    break
+            resp2 = await cli.post("https://100067.connect.garena.com/oauth/guest/token/grant", headers=hdrs_grant, data=grant_data)
+            if resp2.status_code == 403 or resp.status_code == 403:
+                return "BANNED"
+            if resp2.status_code == 200:
+                rj = resp2.json()
                 open_id = rj.get("open_id")
                 access_token = rj.get("access_token")
                 platform = rj.get("platform", 4)
@@ -2084,7 +2174,7 @@ async def process_account_uid_pass(uid: str, password: str, region_override: Opt
                 em = str(rj.get("error_message") or rj.get("msg") or "").lower()
                 if (ec in _BAN_CODES) or any(w in em for w in _BAN_WORDS):
                     return "BANNED"
-            if resp.status_code == 429:
+            if resp.status_code == 429 or resp2.status_code == 429:
                 await asyncio.sleep(1.5 * (attempt + 1))
                 continue
             await asyncio.sleep(0.4)
@@ -4532,18 +4622,28 @@ async def api_admin_settings(request):
         return aiohttp.web.json_response({"ok": False, "error": "Unauthorized"})
     if request.method == "POST":
         body = await request.json()
+        settings = load_settings()
         if "max_concurrent_matches" in body:
-            br_engine.MAX_CONCURRENT_MATCHES = max(0, int(body["max_concurrent_matches"]))
+            v = max(0, int(body["max_concurrent_matches"]))
+            br_engine.MAX_CONCURRENT_MATCHES = v
+            settings["max_concurrent_matches"] = v
         if "match_idle_timeout" in body:
-            br_engine.MATCH_IDLE_TIMEOUT = max(8.0, float(body["match_idle_timeout"]))
+            v = max(8.0, float(body["match_idle_timeout"]))
+            br_engine.MATCH_IDLE_TIMEOUT = v
+            globals()["MATCH_IDLE_TIMEOUT"] = v
+            settings["match_idle_timeout"] = v
         if "match_search_timeout" in body:
-            br_engine.MATCH_SEARCH_TIMEOUT = max(15.0, float(body["match_search_timeout"]))
+            v = max(15.0, float(body["match_search_timeout"]))
+            br_engine.MATCH_SEARCH_TIMEOUT = v
+            settings["match_search_timeout"] = v
         if "token_cache_ttl" in body:
             v = max(300, int(body["token_cache_ttl"]))
             br_engine.TOKEN_CACHE_TTL = v
             globals()["TOKEN_CACHE_TTL"] = v
+            settings["token_cache_ttl"] = v
+        save_settings(settings)
         bot_state.log(
-            f"[ADMIN] Engine updated: MaxConc={br_engine.MAX_CONCURRENT_MATCHES}, Idle={br_engine.MATCH_IDLE_TIMEOUT}s, Search={br_engine.MATCH_SEARCH_TIMEOUT}s",
+            f"[ADMIN] Engine saved: MaxConc={br_engine.MAX_CONCURRENT_MATCHES}, Idle={br_engine.MATCH_IDLE_TIMEOUT}s, Search={br_engine.MATCH_SEARCH_TIMEOUT}s",
             "info",
         )
     return aiohttp.web.json_response({
@@ -4609,7 +4709,93 @@ async def api_admin_history(request):
     return aiohttp.web.json_response({"ok": True, "history": rows[:500]})
 
 
-# ==================== PERIODIC HOUSEKEEPING (MULTI-DAY STABILITY) ====================
+# ==================== SQUAD GLORY & HEALTH WATCHDOG + HOUSEKEEPING ====================
+async def _squad_watchdog_loop():
+    """
+    Keeps 4-bot squads healthy & inside their guild for full squad glory:
+    1) Auto-rejoins clan if a bot missed joining or isn't in GetClanMembers
+    2) Auto-heals dead/stalled bot workers (unless paused or banned)
+    3) Keeps live guild glory telemetry synced periodically
+    """
+    await asyncio.sleep(15)
+    while True:
+        try:
+            teams = load_all_team_files()
+            now = time.time()
+            hist = _load_clan_history()
+            synced_clans = set()
+
+            for t in teams:
+                cid = str(t.get("clan_id") or "").strip()
+                reg = str(t.get("region") or "BD").upper()
+                gid = str(t.get("group_id") or cid or "default")
+
+                if cid and cid.isdigit() and (cid, reg) not in synced_clans:
+                    synced_clans.add((cid, reg))
+                    try:
+                        await fetch_clan_info_live(cid, region=reg, force=False)
+                    except Exception:
+                        pass
+
+                mg_map = (hist.get(cid, {}) or {}).get("member_glory", {})
+
+                for a in t.get("accounts", []):
+                    uid_s = str(a.get("uid") or "").strip()
+                    acc_id = str(a.get("account_id") or uid_s).strip()
+                    pwd = str(a.get("password") or "").strip()
+                    if not uid_s or not pwd:
+                        continue
+
+                    if bot_state.is_paused(uid_s) or bot_state.is_paused(acc_id):
+                        continue
+
+                    live = bot_state.get_account(acc_id) or bot_state.get_account(uid_s)
+                    st = str(live.get("status") or "").upper()
+                    if st == "ERROR":
+                        continue
+
+                    # 1) Auto-rejoin guild if bot isn't confirmed in member list
+                    needs_join = (not a.get("clan_joined")) or (bool(mg_map) and acc_id not in mg_map and uid_s not in mg_map)
+                    if needs_join and cid.isdigit():
+                        last_rj = _REJOIN_COOLDOWN.get(uid_s, 0.0)
+                        if (now - last_rj) >= 120.0:
+                            _REJOIN_COOLDOWN[uid_s] = now
+                            tok = live.get("token") or (cache_get(uid_s) or {}).get("token") or a.get("jwt_token") or a.get("token")
+                            if tok:
+                                ok_j, msg_j = await join_clan(
+                                    tok, cid, region=reg,
+                                    server_url=a.get("server_url"),
+                                    release_version=a.get("release_version"),
+                                )
+                                if ok_j:
+                                    _update_team_clan_status(gid, uid_s, True, msg_j)
+
+                    # 2) Auto-heal dead or long-stalled worker
+                    w_task = bot_state.account_workers.get(uid_s)
+                    upd_at = float(live.get("updated_at") or now)
+                    is_dead = (w_task is None) or w_task.done()
+                    is_stalled = (st in ("OFFLINE", "CONNECTING")) and ((now - upd_at) > 75.0)
+                    if (is_dead or is_stalled) and (now - _WORKER_HEAL_COOLDOWN.get(uid_s, 0.0)) >= 60.0:
+                        _WORKER_HEAL_COOLDOWN[uid_s] = now
+                        if w_task and not w_task.done():
+                            try:
+                                w_task.cancel()
+                            except Exception:
+                                pass
+                        new_task = asyncio.create_task(br_engine.account_loop_guest(
+                            uid_s, pwd, region_override=reg, clan_override=cid, group_id=gid
+                        ))
+                        bot_state.account_workers[uid_s] = new_task
+                        bot_state.update_status(acc_id, "CONNECTING", 0)
+                        bot_state.log(f"[WATCHDOG] Auto-healed bot worker UID {uid_s} (Squad #{gid})", "warning")
+
+            await asyncio.sleep(45)
+        except asyncio.CancelledError:
+            break
+        except Exception:
+            await asyncio.sleep(30)
+
+
 async def _housekeeping_loop():
     while True:
         try:
@@ -4837,15 +5023,6 @@ async def _start_tg_bot(app):
         app["tunnel_task"] = asyncio.create_task(_TUNNEL.run())
     elif _public_url():
         print_info(f"Public URL (hosting domain) -> {_public_url()}/dashboard")
-    elif tunnel.on_railway():
-        print_warning("[RAILWAY] No public domain on this service yet, so the Telegram 'Open' button cannot be shown. "
-                      "Fix: Railway > this service > Settings > Networking > Generate Domain "
-                      "(Railway redeploys and sets RAILWAY_PUBLIC_DOMAIN by itself), "
-                      "or set PUBLIC_URL=https://your-own-domain in Variables.")
-    if tunnel.on_railway() and not (os.environ.get("MATRIX_DATA_DIR") or os.environ.get("RAILWAY_VOLUME_MOUNT_PATH")
-                                    or os.environ.get("DATA_DIR")):
-        print_warning("[RAILWAY] No Volume attached - users, keys and accounts are lost on every redeploy. "
-                      "Add a Volume (mount e.g. /data); MATRIX_DATA_DIR is picked up from RAILWAY_VOLUME_MOUNT_PATH.")
     session = aiohttp.ClientSession()   # default TLS verification (the shared session disables it)
     bot = matrix_auth.TelegramBot(token, LICENSES, _public_url, ADMIN_TG_IDS, OWNER_HANDLE,
                                   lambda m: bot_state.log(m, "info"), TG_DIR)
@@ -4956,11 +5133,14 @@ async def main():
     print_colored("        Owner: Sakin Sixnine (@Sakin6ix9ine)            ", Colors.CYAN)
     print_colored("========================================================", Colors.MAGENTA)
 
+    apply_engine_settings_from_disk()
+    print_info(
+        f"Engine Config -> MaxConc={br_engine.MAX_CONCURRENT_MATCHES} | "
+        f"Idle={br_engine.MATCH_IDLE_TIMEOUT}s | Search={br_engine.MATCH_SEARCH_TIMEOUT}s"
+    )
     global WEB_PORT
     pid_file = os.path.join(APP_DATA_DIR, ".matrix_bot.pid")
-    # On a hosting platform every deploy is a fresh container: a pid file left on the volume names a pid of the
-    # OLD container, which can match an unrelated process here (e.g. the shell that started us). So off by default.
-    if os.environ.get("KILL_OLD", "0" if tunnel.on_hosting() else "1") != "0":
+    if os.environ.get("KILL_OLD", "0" if tunnel.hosting_url() else "1") != "0":
         instance.stop_previous(pid_file, print_warning)
     WEB_PORT = instance.pick_port(WEB_PORT, "PORT" in os.environ, print_warning, WEB_HOST)
     instance.write_pid(pid_file)
@@ -4991,6 +5171,7 @@ async def main():
     print_info(f"Admin Panel      : http://localhost:{WEB_PORT}/admin-panel")
 
     housekeeping_task = asyncio.create_task(_housekeeping_loop())
+    watchdog_task = asyncio.create_task(_squad_watchdog_loop())
 
     existing_teams = load_all_team_files()
     if existing_teams:
@@ -5081,6 +5262,7 @@ async def main():
         await stop_evt.wait()
         print_warning("Stopping MATRIX GLORY BOT...")
     finally:
+        watchdog_task.cancel()
         housekeeping_task.cancel()
         await runner.cleanup()
         instance.remove_pid(pid_file)

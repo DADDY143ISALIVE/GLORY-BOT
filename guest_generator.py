@@ -1,9 +1,10 @@
 # -*- coding: utf-8 -*-
 """
 MATRIX GLORY BOT — Fast & Stable Guest Account Generator, Bio Updater & Clan Join Helper
-- Direct-IP Sequential Pacing & Debounced 429 Circuit Breaker (prevents strike multiplication)
-- Rotating HTTP/HTTPS proxy support (PROXY_URLS env or data/proxies.txt)
-- Dynamic OB version propagation + GetLoginData retry + detailed Clan Join diagnostics
+- Direct-IP Smart Sequential Pacing & Debounced 429 Circuit Breaker
+- Rotating HTTP/HTTPS Proxy Support + Auto Dead-Proxy Cooldown
+- Legacy + v2 Token Grant Fallback, Reliable GetLoginData & Clan Join Retries
+- Non-429 Top-Up Pass so 4-Bot Squads Complete Reliably
 """
 
 import hmac
@@ -50,6 +51,7 @@ CURRENT_DIR = os.path.dirname(os.path.abspath(__file__))
 DATA_DIR = os.path.abspath(
     os.environ.get("MATRIX_DATA_DIR")
     or os.environ.get("DATA_DIR")
+    or os.environ.get("RAILWAY_VOLUME_MOUNT_PATH")
     or os.path.join(CURRENT_DIR, "data")
 )
 os.makedirs(DATA_DIR, exist_ok=True)
@@ -61,6 +63,11 @@ try:
     GEN_MAX_WORKERS = max(4, min(24, int(os.environ.get("GEN_MAX_WORKERS", "16") or "16")))
 except (TypeError, ValueError):
     GEN_MAX_WORKERS = 16
+
+try:
+    DIRECT_REGISTER_GAP = max(1.2, min(5.0, float(os.environ.get("DIRECT_REGISTER_GAP", "2.3") or "2.3")))
+except (TypeError, ValueError):
+    DIRECT_REGISTER_GAP = 2.3
 
 REGISTER_DELAY_SEC = 0.0
 
@@ -90,6 +97,7 @@ class Config:
 
     URL_GUEST_REGISTER = "https://100067.connect.garena.com/api/v2/oauth/guest:register"
     URL_TOKEN_GRANT = "https://100067.connect.garena.com/api/v2/oauth/guest/token:grant"
+    URL_TOKEN_GRANT_LEGACY = "https://100067.connect.garena.com/oauth/guest/token/grant"
     URL_MAJOR_LOGIN = "https://loginbp.ppmainecoonghj.com/MajorLogin"
     URL_MAJOR_REGISTER = "https://loginbp.ppmainecoonghj.com/MajorRegister"
     URL_NEWBIE_CHOICE = "https://loginbp.ppmainecoonghj.com/ChooseNewbieChoice"
@@ -189,14 +197,15 @@ _VER_FETCH_LOCK = threading.Lock()
 _POOL_LOCK = threading.Lock()
 _SHARED_GEN_POOL: Optional[ThreadPoolExecutor] = None
 
-# Proxy pool management
+# Proxy pool management + dead-proxy cooldown tracking
 _IP_LOCK = threading.Lock()
 _PROXY_LIST_CACHE: List[str] = []
 _PROXY_RR_IDX: int = 0
+_PROXY_BAD_UNTIL: Dict[str, float] = {}
 
 # Direct-IP sequential pacing + debounced 429 circuit breaker
 _DIRECT_REG_LOCK = threading.Lock()
-_DIRECT_SEM = threading.BoundedSemaphore(1)  # Strictly 1 direct-IP registration at a time to stop burst 429s
+_DIRECT_SEM = threading.BoundedSemaphore(1)
 _DIRECT_NEXT_AT: float = 0.0
 _DIRECT_STRIKES: int = 0
 _DIRECT_LAST_429: float = 0.0
@@ -220,17 +229,13 @@ def _acquire_direct_register_slot() -> Tuple[bool, int]:
             if now < _DIRECT_NEXT_AT:
                 wait_for = _DIRECT_NEXT_AT - now
             else:
-                gap = 1.6 if _DIRECT_STRIKES == 0 else min(4.0, 1.8 + 0.7 * _DIRECT_STRIKES)
-                _DIRECT_NEXT_AT = now + gap + random.uniform(0.15, 0.5)
+                gap = DIRECT_REGISTER_GAP if _DIRECT_STRIKES == 0 else min(5.0, DIRECT_REGISTER_GAP + 0.8 * _DIRECT_STRIKES)
+                _DIRECT_NEXT_AT = now + gap + random.uniform(0.2, 0.65)
                 return True, 0
         time.sleep(min(wait_for, 1.0))
 
 
 def _report_direct_register_429(retry_after_hdr: Optional[str] = None) -> int:
-    """
-    Trigger debounced circuit breaker on 429.
-    Debounces concurrent hits within 4s so multiple threads don't multiply strikes.
-    """
     global _DIRECT_NEXT_AT, _DIRECT_STRIKES, _DIRECT_LAST_429, _DIRECT_COOLDOWN_UNTIL
     with _DIRECT_REG_LOCK:
         now = time.time()
@@ -288,6 +293,9 @@ def reload_proxies(extra_raw: str = "") -> List[str]:
             cleaned.append(p)
     with _IP_LOCK:
         _PROXY_LIST_CACHE = cleaned
+        for k in list(_PROXY_BAD_UNTIL.keys()):
+            if k not in seen:
+                _PROXY_BAD_UNTIL.pop(k, None)
     return cleaned
 
 
@@ -302,6 +310,8 @@ def save_proxies_text(raw_text: str) -> List[str]:
         with open(tmp, "w", encoding="utf-8") as f:
             f.write("\n".join(lines) + ("\n" if lines else ""))
         os.replace(tmp, PROXIES_FILE)
+    with _IP_LOCK:
+        _PROXY_BAD_UNTIL.clear()
     return reload_proxies()
 
 
@@ -332,7 +342,7 @@ def get_cooldown_remaining() -> int:
 def get_cooldown_info() -> Tuple[int, str]:
     rem = get_cooldown_remaining()
     if rem > 0:
-        return rem, f"Garena rate-limit cooldown ({rem}s left) — configure proxies to bypass"
+        return rem, f"Garena rate-limit cooldown ({rem}s left) — configure proxies in Admin Panel to bypass"
     return 0, ""
 
 
@@ -346,12 +356,31 @@ def get_cooldown_status() -> Dict[str, Any]:
     }
 
 
+def _mark_proxy_bad(proxy_url: Optional[str], cooldown_sec: float = 90.0) -> None:
+    if not proxy_url:
+        return
+    with _IP_LOCK:
+        _PROXY_BAD_UNTIL[proxy_url] = time.time() + cooldown_sec
+
+
 def _pick_egress_proxy(exclude: Optional[set] = None) -> Optional[str]:
     global _PROXY_RR_IDX
+    now = time.time()
     with _IP_LOCK:
         if not _PROXY_LIST_CACHE:
             return None
         n = len(_PROXY_LIST_CACHE)
+        # First pass: avoid excluded & bad proxies
+        for step in range(n):
+            idx = (_PROXY_RR_IDX + step) % n
+            cand = _PROXY_LIST_CACHE[idx]
+            if exclude and cand in exclude:
+                continue
+            if _PROXY_BAD_UNTIL.get(cand, 0.0) > now:
+                continue
+            _PROXY_RR_IDX = (idx + 1) % n
+            return cand
+        # Second pass: only avoid excluded proxies
         for step in range(n):
             idx = (_PROXY_RR_IDX + step) % n
             cand = _PROXY_LIST_CACHE[idx]
@@ -621,7 +650,7 @@ def fetch_version_config(region: str = "BD", session: Optional[requests.Session]
                         fetched_ok = True
                         break
                 except Exception:
-                    time.sleep(0.2)
+                    time.sleep(0.25)
 
             with _CACHE_LOCK:
                 ts_store = now if fetched_ok else (now - _VERSION_CACHE_TTL + 120.0)
@@ -800,7 +829,7 @@ class GarenaClient:
 
         if retries is None:
             p_cnt = get_proxy_count()
-            retries = min(4, p_cnt + 1) if p_cnt > 0 else 2
+            retries = min(5, p_cnt + 2) if p_cnt > 0 else 2
 
         bad_proxies = set()
         self.last_rate_limited = False
@@ -829,9 +858,10 @@ class GarenaClient:
 
             err_low = self.last_error.lower()
             is_rate = ("429" in err_low or "1006" in err_low or "too_many_requests" in err_low)
-            is_proxy_fail = ("proxy" in err_low or "timed out" in err_low or "connection" in err_low)
+            is_proxy_fail = any(w in err_low for w in ("proxy", "timed out", "connection", "ssl", "407", "502", "503"))
 
-            if self.proxy_url and (is_rate or is_proxy_fail or "503" in err_low):
+            if self.proxy_url and (is_rate or is_proxy_fail):
+                _mark_proxy_bad(self.proxy_url, cooldown_sec=120.0 if is_rate else 75.0)
                 bad_proxies.add(self.proxy_url)
                 nxt = _pick_egress_proxy(exclude=bad_proxies)
                 if nxt and nxt not in bad_proxies:
@@ -849,7 +879,7 @@ class GarenaClient:
                 return None
 
             if attempt + 1 < retries:
-                time.sleep(0.5 * (attempt + 1))
+                time.sleep(0.6 * (attempt + 1))
 
         return None
 
@@ -866,7 +896,7 @@ class GarenaClient:
             "Authorization": f"Signature {sig}",
         }
         try:
-            resp = self.session.post(url, headers=headers, data=data_str, verify=False, timeout=(5, 8))
+            resp = self.session.post(url, headers=headers, data=data_str, verify=False, timeout=(6, 9))
             if resp.status_code == 200:
                 rj = resp.json()
                 uid = (rj.get("data") or {}).get("uid") or rj.get("uid")
@@ -920,7 +950,7 @@ class GarenaClient:
             }
             ra_hdr = None
             try:
-                resp = self.session.post(url, headers=headers, json=body, verify=False, timeout=(5, 8))
+                resp = self.session.post(url, headers=headers, json=body, verify=False, timeout=(6, 9))
                 if resp.status_code == 200:
                     rj = resp.json()
                     data = rj.get("data", {})
@@ -933,15 +963,42 @@ class GarenaClient:
             except Exception as exc:
                 self.last_error = f"token:grant exc: {str(exc)[:120]}"
 
+            # Legacy form fallback if v2 failed with non-429
+            if "429" not in self.last_error.lower():
+                try:
+                    leg_hdrs = {
+                        "Host": "100067.connect.garena.com",
+                        "User-Agent": "Dalvik/2.1.0 (Linux; U; Android 12; SM-G998B Build/SP1A.210812.016)",
+                        "Content-Type": "application/x-www-form-urlencoded",
+                        "Accept-Encoding": "gzip, deflate, br",
+                    }
+                    leg_data = {
+                        "uid": str(uid),
+                        "password": password,
+                        "response_type": "token",
+                        "client_type": "2",
+                        "client_secret": Config.CLIENT_SECRET,
+                        "client_id": str(Config.APP_ID),
+                    }
+                    r_leg = self.session.post(Config.URL_TOKEN_GRANT_LEGACY, headers=leg_hdrs, data=leg_data, verify=False, timeout=(6, 9))
+                    if r_leg.status_code == 200:
+                        lj = r_leg.json()
+                        if lj.get("open_id") and lj.get("access_token"):
+                            return lj
+                except Exception:
+                    pass
+
             err_low = self.last_error.lower()
             is_rate = ("429" in err_low or "1006" in err_low or "too_many_requests" in err_low)
-            if self.proxy_url and (is_rate or "proxy" in err_low or "timed out" in err_low):
+            is_proxy_fail = any(w in err_low for w in ("proxy", "timed out", "connection", "ssl", "407", "502", "503"))
+            if self.proxy_url and (is_rate or is_proxy_fail):
+                _mark_proxy_bad(self.proxy_url, cooldown_sec=120.0 if is_rate else 75.0)
                 bad_proxies.add(self.proxy_url)
                 nxt = _pick_egress_proxy(exclude=bad_proxies)
                 if nxt and nxt not in bad_proxies:
                     self.switch_proxy(nxt)
                     continue
-                if "proxy" in err_low or "timed out" in err_low:
+                if is_proxy_fail:
                     self.switch_proxy(None)
                     continue
             if is_rate:
@@ -951,7 +1008,7 @@ class GarenaClient:
                     self.last_error = f"Rate-limited (429): wait {rem}s or configure proxies"
                 return None
             if attempt + 1 < retries:
-                time.sleep(0.45 * (attempt + 1))
+                time.sleep(0.5 * (attempt + 1))
         return None
 
     def major_register(
@@ -992,14 +1049,14 @@ class GarenaClient:
                 "X-Unity-Version": Config.UNITY_VERSION,
             }
             try:
-                resp = self.session.post(url, headers=hdrs, data=payload, verify=False, timeout=(5, 8))
+                resp = self.session.post(url, headers=hdrs, data=payload, verify=False, timeout=(6, 9))
                 if resp.status_code == 200:
                     return True
                 self.last_error = f"MajorRegister HTTP {resp.status_code}"
             except Exception as exc:
                 self.last_error = f"MajorRegister exc: {str(exc)[:100]}"
             if attempt + 1 < retries:
-                time.sleep(0.25 * (attempt + 1))
+                time.sleep(0.3 * (attempt + 1))
         return False
 
     def major_login(self, payload: bytes, login_url: str, release_version: str, retries: int = 3) -> Optional[Dict[str, Any]]:
@@ -1019,11 +1076,11 @@ class GarenaClient:
                 "X-Unity-Version": Config.UNITY_VERSION,
             }
             try:
-                resp = self.session.post(url, headers=hdrs, data=payload, verify=False, timeout=(5, 8))
+                resp = self.session.post(url, headers=hdrs, data=payload, verify=False, timeout=(6, 9))
                 if resp.status_code != 200 or len(resp.content) < 40:
                     self.last_error = f"MajorLogin HTTP {resp.status_code} len={len(resp.content)}"
                     if attempt + 1 < retries:
-                        time.sleep(0.25 * (attempt + 1))
+                        time.sleep(0.3 * (attempt + 1))
                     continue
                 if b"Protection Bypass" in resp.content or b"account banned" in resp.content.lower():
                     self.last_error = "MajorLogin blocked/banned response"
@@ -1056,10 +1113,10 @@ class GarenaClient:
             except Exception as exc:
                 self.last_error = f"MajorLogin exc: {str(exc)[:100]}"
             if attempt + 1 < retries:
-                time.sleep(0.25 * (attempt + 1))
+                time.sleep(0.3 * (attempt + 1))
         return None
 
-    def choose_region(self, region: str, jwt_token: str, login_url: str, release_version: str, retries: int = 2) -> bool:
+    def choose_region(self, region: str, jwt_token: str, login_url: str, release_version: str, retries: int = 3) -> bool:
         region_code = region.upper()
         url = f"{login_url.rstrip('/')}/ChooseRegion"
         proto = create_proto({1: region_code})
@@ -1078,13 +1135,13 @@ class GarenaClient:
                 "X-Unity-Version": Config.UNITY_VERSION,
             }
             try:
-                r = self.session.post(url, data=payload, headers=hdrs, verify=False, timeout=(4, 6))
+                r = self.session.post(url, data=payload, headers=hdrs, verify=False, timeout=(5, 7))
                 if r.status_code == 200:
                     return True
             except Exception:
                 pass
             if attempt + 1 < retries:
-                time.sleep(0.2 * (attempt + 1))
+                time.sleep(0.25 * (attempt + 1))
         return False
 
     def choose_newbie_choice(self, access_token: str, jwt_token: str, login_url: str, release_version: str) -> bool:
@@ -1188,7 +1245,7 @@ class GarenaClient:
         ok, _ = self.join_clan_detailed(clan_id, jwt_token, server_url, release_version)
         return ok
 
-    def get_login_data(self, payload: bytes, jwt_token: str, server_url: str, release_version: str, retries: int = 2) -> Optional[Dict[str, Any]]:
+    def get_login_data(self, payload: bytes, jwt_token: str, server_url: str, release_version: str, retries: int = 3) -> Optional[Dict[str, Any]]:
         base = server_url.rstrip("/")
         url = f"{base}/GetLoginData"
         hdrs = {
@@ -1217,7 +1274,7 @@ class GarenaClient:
             except Exception:
                 pass
             if attempt + 1 < retries:
-                time.sleep(0.35)
+                time.sleep(0.4)
         return None
 
 
@@ -1352,7 +1409,7 @@ class AccountGenerator:
                         if api.major_register(release_v, access_token, open_id, nick, game_version, login_url, lang):
                             mreg_ok = True
                             break
-                        time.sleep(0.2)
+                        time.sleep(0.25)
                     if not mreg_ok:
                         if api.last_error:
                             cls.last_error = api.last_error
@@ -1370,7 +1427,7 @@ class AccountGenerator:
                         if res_json and (("8" in res_json) or (8 in res_json)):
                             login_payload = lp
                             break
-                        time.sleep(0.2)
+                        time.sleep(0.25)
 
                     if not res_json:
                         cls.last_error = api.last_error or "MajorLogin failed"
@@ -1399,7 +1456,7 @@ class AccountGenerator:
                                 res_json = res_json2
                                 login_payload = lp2
                                 break
-                            time.sleep(0.2)
+                            time.sleep(0.25)
 
                         jwt_token = _gd(res_json, 8) or jwt_token
                         server_url_raw = _gd(res_json, 10)
@@ -1460,7 +1517,7 @@ class AccountGenerator:
 
                     if active_mode:
                         try:
-                            ld_data = api.get_login_data(login_payload, jwt_token, server_url_raw, release_v, retries=2)
+                            ld_data = api.get_login_data(login_payload, jwt_token, server_url_raw, release_v, retries=3)
                             if ld_data:
                                 def _gf(f, d=None):
                                     v = ld_data.get(str(f), {}).get("data")
@@ -1492,7 +1549,7 @@ class AccountGenerator:
                                 bio_ok = False
 
                         if clan_id and str(clan_id).strip().isdigit():
-                            for _jc in range(2):
+                            for _jc in range(3):
                                 try:
                                     clan_joined, clan_join_msg = api.join_clan_detailed(clan_id, jwt_token, server_url_raw, release_v)
                                     if clan_joined:
@@ -1500,7 +1557,7 @@ class AccountGenerator:
                                 except Exception as je:
                                     clan_joined = False
                                     clan_join_msg = str(je)[:60]
-                                time.sleep(0.3)
+                                time.sleep(0.35)
 
                         record = {
                             "uid": str(uid),
@@ -1574,7 +1631,7 @@ class AccountGenerator:
                     cls.last_error = str(exc)[:120]
                     if error_out is not None:
                         error_out.append(cls.last_error)
-                    time.sleep(0.25)
+                    time.sleep(0.3)
 
             return None
         finally:
@@ -1615,7 +1672,6 @@ class AccountGenerator:
                 with cb_lock:
                     callback(msg)
 
-        # Fail fast if direct IP is already in active 429 cooldown
         if proxy_cnt == 0:
             rem, msg_cd = get_cooldown_info()
             if rem > 0:
@@ -1624,7 +1680,6 @@ class AccountGenerator:
                 _emit(f"[RATE-LIMIT] {msg_cd}")
                 return []
 
-        # Pre-warm version config once before workers start
         try:
             fetch_version_config(region)
         except Exception:
@@ -1698,7 +1753,6 @@ class AccountGenerator:
                     pass
 
         if proxy_cnt == 0:
-            # Direct-IP: run sequentially so the 1st 429 stops remaining slots immediately without worsening IP block
             for idx in range(1, target_count + 1):
                 if rate_limited_flag[0]:
                     break
@@ -1708,6 +1762,20 @@ class AccountGenerator:
                         results.append(acc)
                 except Exception as exc:
                     errs.append(str(exc)[:120])
+
+            # Non-429 top-up pass even on direct IP so transient login errors don't leave a 3-bot squad
+            missing = target_count - len(results)
+            if missing > 0 and not rate_limited_flag[0] and not cls.last_rate_limited:
+                _emit(f"[RETRY] Topping up {missing} missing bot(s)...")
+                for i in range(missing):
+                    if rate_limited_flag[0] or cls.last_rate_limited:
+                        break
+                    try:
+                        acc = _worker(len(results) + 1)
+                        if acc and len(results) < target_count:
+                            results.append(acc)
+                    except Exception:
+                        pass
         else:
             pool = get_shared_generator_pool()
             futures = [pool.submit(_worker, idx) for idx in range(1, target_count + 1)]
@@ -1719,7 +1787,6 @@ class AccountGenerator:
                 except Exception as exc:
                     errs.append(str(exc)[:120])
 
-            # Top-up pass when proxies are configured
             missing = target_count - len(results)
             if missing > 0:
                 _emit(f"[RETRY] Topping up {missing} remaining bot(s)...")

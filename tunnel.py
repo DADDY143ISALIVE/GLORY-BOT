@@ -44,16 +44,15 @@ def hosting_url() -> str:
 
 
 def on_railway() -> bool:
-    """Railway injects these into every deployment (names from Railway's docs, not run against a live deployment)."""
-    e = os.environ.get
-    return any(e(n, "").strip() for n in ("RAILWAY_ENVIRONMENT_NAME", "RAILWAY_ENVIRONMENT", "RAILWAY_PROJECT_ID",
-                                          "RAILWAY_SERVICE_ID", "RAILWAY_PUBLIC_DOMAIN"))
+    return any(os.environ.get(k, "").strip() for k in ("RAILWAY_ENVIRONMENT", "RAILWAY_PROJECT_ID", "RAILWAY_SERVICE_ID"))
 
 
-def on_hosting() -> bool:
-    """True on a hosting platform (fresh container on every deploy), False on a phone or own machine."""
-    return on_railway() or bool(os.environ.get("RENDER") or os.environ.get("DYNO")
-                                or os.environ.get("FLY_APP_NAME") or os.environ.get("KOYEB_PUBLIC_DOMAIN"))
+def platform_hint() -> str:
+    """One-line fix for the most common reason the dashboard button is missing; '' when nothing specific applies."""
+    if on_railway() and not hosting_url():
+        return ("Railway has no public domain for this service yet: open the service > Settings > Networking > "
+                "Generate Domain, then redeploy (or set PUBLIC_URL=https://your-domain).")
+    return ""
 
 
 def wants_tunnel() -> bool:

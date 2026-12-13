@@ -18,6 +18,8 @@ import time
 from typing import Any, Callable, Dict, List, Optional, Tuple
 from urllib.parse import parse_qsl
 
+import tunnel
+
 KEY_PREFIX = "MATRIX"
 _KEY_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 
@@ -477,8 +479,10 @@ class TelegramBot:
             return url + "/dashboard"
         if not self._warned_no_https:
             self._warned_no_https = True
+            hint = tunnel.platform_hint()
             self.log("[TG] No https public URL yet - the dashboard button stays hidden until one exists "
-                     "(Cloudflare tunnel / hosting domain / PUBLIC_URL=https://your-domain).")
+                     "(Cloudflare tunnel / hosting domain / PUBLIC_URL=https://your-domain)."
+                     + (" " + hint if hint else ""))
         return ""
 
     def _open_markup(self, open_btn: bool = True, key_btn: bool = True) -> Optional[dict]:
