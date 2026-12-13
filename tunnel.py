@@ -43,6 +43,19 @@ def hosting_url() -> str:
     return ""
 
 
+def on_railway() -> bool:
+    """Railway injects these into every deployment (names from Railway's docs, not run against a live deployment)."""
+    e = os.environ.get
+    return any(e(n, "").strip() for n in ("RAILWAY_ENVIRONMENT_NAME", "RAILWAY_ENVIRONMENT", "RAILWAY_PROJECT_ID",
+                                          "RAILWAY_SERVICE_ID", "RAILWAY_PUBLIC_DOMAIN"))
+
+
+def on_hosting() -> bool:
+    """True on a hosting platform (fresh container on every deploy), False on a phone or own machine."""
+    return on_railway() or bool(os.environ.get("RENDER") or os.environ.get("DYNO")
+                                or os.environ.get("FLY_APP_NAME") or os.environ.get("KOYEB_PUBLIC_DOMAIN"))
+
+
 def wants_tunnel() -> bool:
     flag = os.environ.get("TUNNEL", "").strip().lower()
     if flag in ("0", "false", "off", "no"):

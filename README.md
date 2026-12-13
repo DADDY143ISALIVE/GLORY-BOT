@@ -20,3 +20,12 @@ Also change `OWNER_PASSWORD` / `ADMIN_PASSWORD` (env vars) - the defaults are pl
 ## Render
 Start command: `python app.py`. Attach a Disk (e.g. `/var/data`) and set `MATRIX_DATA_DIR=/var/data`,
 otherwise users, keys and accounts are lost on every redeploy. See `render.yaml`.
+
+## Railway (open-panel button)
+1. New Project > Deploy from GitHub repo (or `railway up`). `railway.json` sets the start command (`python app.py`) and the healthcheck (`/api/ping`).
+2. **Settings > Networking > Generate Domain** on the service. Without a public domain there is no https URL, so the bot logs
+   `No https public URL yet` and the Open button stays hidden. Railway redeploys and sets `RAILWAY_PUBLIC_DOMAIN`; the app reads it by itself.
+   Own domain instead: set `PUBLIC_URL=https://your-domain` in Variables.
+3. Variables: `TELEGRAM_BOT_TOKEN`, `ADMIN_TG_IDS`, `OWNER_PASSWORD`, `ADMIN_PASSWORD`. `PORT` is set by Railway.
+4. Add a **Volume** (mount `/data`). `RAILWAY_VOLUME_MOUNT_PATH` is used as the data folder automatically, so keys, users and accounts survive redeploys.
+5. Run only one copy per bot token (a second one polling the same token gives a 409 in the log). Local `KILL_OLD` is off on hosting platforms.

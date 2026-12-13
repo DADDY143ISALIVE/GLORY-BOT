@@ -92,7 +92,8 @@ WEB_HOST = "0.0.0.0"
 WEB_PORT = int(os.environ.get("PORT", 20000))
 
 # Persistent storage root. On Render attach a Disk and set MATRIX_DATA_DIR=/var/data
-APP_DATA_DIR = os.path.abspath(os.environ.get("MATRIX_DATA_DIR") or os.environ.get("DATA_DIR") or CURRENT_DIR)
+APP_DATA_DIR = os.path.abspath(os.environ.get("MATRIX_DATA_DIR") or os.environ.get("RAILWAY_VOLUME_MOUNT_PATH")
+                               or os.environ.get("DATA_DIR") or CURRENT_DIR)
 os.makedirs(APP_DATA_DIR, exist_ok=True)
 
 ACCOUNTS_FILE = os.path.join(APP_DATA_DIR, "accounts.json")
@@ -120,7 +121,7 @@ GENERATE_BATCH_TIMEOUT = 90.0
 
 # ==================== MATRIX GLORY BOT — TELEGRAM & LICENSE CONFIG ====================
 # >>> PASTE YOUR TELEGRAM BOT TOKEN HERE (from @BotFather), or set env TELEGRAM_BOT_TOKEN on Render <<<
-TELEGRAM_BOT_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip() or "9153708479:AAEd5hj2SRa63JUeYDGUMAzIp1eTRteeLu0"
+TELEGRAM_BOT_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip() or "8996708748:AAEPnZ3OUje4SvWVJsDZHeLdP7x4bWdQeXw"
 # >>> ADMIN TELEGRAM USER IDS (numbers). First id = OWNER, the rest = ADMIN. Env: ADMIN_TG_IDS="111,222" <<<
 # Admins open the dashboard / admin panel from the bot with NO key and can use /genkey in the bot chat.
 ADMIN_TG_IDS = [int(x) for x in os.environ.get("ADMIN_TG_IDS", "").replace(" ", "").split(",") if x.isdigit()] or [6699391825]
@@ -4836,6 +4837,15 @@ async def _start_tg_bot(app):
         app["tunnel_task"] = asyncio.create_task(_TUNNEL.run())
     elif _public_url():
         print_info(f"Public URL (hosting domain) -> {_public_url()}/dashboard")
+    elif tunnel.on_railway():
+        print_warning("[RAILWAY] No public domain on this service yet, so the Telegram 'Open' button cannot be shown. "
+                      "Fix: Railway > this service > Settings > Networking > Generate Domain "
+                      "(Railway redeploys and sets RAILWAY_PUBLIC_DOMAIN by itself), "
+                      "or set PUBLIC_URL=https://your-own-domain in Variables.")
+    if tunnel.on_railway() and not (os.environ.get("MATRIX_DATA_DIR") or os.environ.get("RAILWAY_VOLUME_MOUNT_PATH")
+                                    or os.environ.get("DATA_DIR")):
+        print_warning("[RAILWAY] No Volume attached - users, keys and accounts are lost on every redeploy. "
+                      "Add a Volume (mount e.g. /data); MATRIX_DATA_DIR is picked up from RAILWAY_VOLUME_MOUNT_PATH.")
     session = aiohttp.ClientSession()   # default TLS verification (the shared session disables it)
     bot = matrix_auth.TelegramBot(token, LICENSES, _public_url, ADMIN_TG_IDS, OWNER_HANDLE,
                                   lambda m: bot_state.log(m, "info"), TG_DIR)
@@ -4948,7 +4958,9 @@ async def main():
 
     global WEB_PORT
     pid_file = os.path.join(APP_DATA_DIR, ".matrix_bot.pid")
-    if os.environ.get("KILL_OLD", "1") != "0":
+    # On a hosting platform every deploy is a fresh container: a pid file left on the volume names a pid of the
+    # OLD container, which can match an unrelated process here (e.g. the shell that started us). So off by default.
+    if os.environ.get("KILL_OLD", "0" if tunnel.on_hosting() else "1") != "0":
         instance.stop_previous(pid_file, print_warning)
     WEB_PORT = instance.pick_port(WEB_PORT, "PORT" in os.environ, print_warning, WEB_HOST)
     instance.write_pid(pid_file)
