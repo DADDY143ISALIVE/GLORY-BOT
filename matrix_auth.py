@@ -1,7 +1,6 @@
 # -*- coding: utf-8 -*-
 # ==============================================================================
-#  MATRIX GLORY BOT — License keys (multi-device), Telegram Web App verification,
-#  Telegram bot (license commands + hook for the full admin command set)
+#  MATRIX GLORY BOT — License keys, Telegram Web App verification, Telegram bot
 #  Owner: Sakin Sixnine (@Sakin6ix9ine)
 #  Pure standard library at import time (aiohttp is imported lazily by the bot).
 # ==============================================================================
@@ -16,75 +15,83 @@ import re
 import secrets
 import threading
 import time
-from typing import Any, Awaitable, Callable, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
 from urllib.parse import parse_qsl
 
 KEY_PREFIX = "MATRIX"
 _KEY_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
-MAX_DEVICES_CAP = 100
-_DEVICE_ID_RE = re.compile(r"^[A-Za-z0-9_-]{16,64}$")
+
+
+MAX_DEVICES_CAP = 20
+_WEB_ID_RE = re.compile(r"[0-9a-f]{16,64}")
 
 
 def normalize_key(raw: Any) -> str:
     return "".join(str(raw or "").split()).upper()
 
 
-def valid_device_id(raw: Any) -> bool:
-    return bool(_DEVICE_ID_RE.match(str(raw or "")))
+def make_device_id(tg_id: Optional[str], web_id: Optional[str] = None) -> str:
+    """Stable identity of one device slot: 'tg:<telegram id>' (verified by initData) or
+    'web:<random id>' (server-issued browser cookie). Empty string = cannot identify."""
+    if tg_id and str(tg_id).isdigit():
+        return "tg:" + str(tg_id)
+    if web_id and _WEB_ID_RE.fullmatch(str(web_id)):
+        return "web:" + str(web_id)
+    return ""
 
 
-def license_status(rec: dict, now: Optional[float] = None) -> str:
-    """revoked | unused | expired | active (same rules as the admin panel filter)."""
-    now = time.time() if now is None else now
-    if rec.get("revoked"):
-        return "revoked"
-    if rec.get("activated_at") is None:
-        return "unused"
-    exp = rec.get("expires_at")
-    if exp and now >= float(exp):
-        return "expired"
-    return "active"
+def _clamp_devices(n: Any) -> int:
+    try:
+        n = int(n)
+    except (TypeError, ValueError):
+        n = 1
+    return max(1, min(MAX_DEVICES_CAP, n))
+
+
+def _normalize(rec: dict) -> None:
+    """Upgrade a record in place. Old single-bind keys (tg_id only) become max_devices=1
+    with that Telegram account as their one device, so their behaviour does not change."""
+    rec["max_devices"] = _clamp_devices(rec.get("max_devices", 1))
+    devs = rec.get("devices")
+    if not isinstance(devs, list):
+        devs = []
+        if rec.get("tg_id"):
+            t = rec.get("activated_at") or rec.get("created") or time.time()
+            devs.append({"id": "tg:" + str(rec["tg_id"]), "first_seen": t, "last_seen": t})
+    rec["devices"] = [d for d in devs if isinstance(d, dict) and d.get("id")]
+    _sync_tg(rec)
+
+
+def _sync_tg(rec: dict) -> None:
+    """Keep the legacy 'tg_id' field = first Telegram device (admin UI and old code read it)."""
+    rec["tg_id"] = next((d["id"][3:] for d in rec["devices"] if str(d["id"]).startswith("tg:")), None)
 
 
 # ------------------------------------------------------------------ license store
 class LicenseStore:
-    """JSON-backed license keys.
+    """JSON-backed license keys. rec: days, credits, created, note, revoked,
+    activated_at, expires_at (0 = lifetime), max_devices, devices (list of
+    {id, first_seen, last_seen}), tg_id (first Telegram device, legacy mirror)."""
 
-    rec: days, credits, created, note, revoked, activated_at, expires_at (0 = lifetime),
-    tg_id (first Telegram id that used the key, informational), owner_user (the dashboard
-    account every device of this key shares: credits and guilds are per key),
-    max_devices (how many devices may be signed in with this key at once) and
-    devices {device_id: {label, tg_id, ip, ua, first, last}}.
-
-    A device is a browser / Telegram Web App install identified by a random id that the
-    page stores locally. The limit is on the number of registered devices, so a client
-    that invents new ids only burns its own slots; an admin can remove devices at any time
-    and the removed device loses its session on the next request.
-    """
-
-    def __init__(self, path: str, default_devices: int = 1):
+    def __init__(self, path: str):
         self.path = path
-        self.default_devices = max(1, min(MAX_DEVICES_CAP, int(default_devices)))
         self._lock = threading.RLock()
         self._data: Dict[str, dict] = {}
         self._load()
 
-    # -- persistence
     def _load(self) -> None:
         with self._lock:
             try:
                 with open(self.path, "r", encoding="utf-8") as f:
                     d = json.load(f)
-                self._data = {k: v for k, v in d.items() if isinstance(v, dict)} if isinstance(d, dict) else {}
+                self._data = d if isinstance(d, dict) else {}
             except FileNotFoundError:
                 self._data = {}
             except Exception:
                 self._data = {}
-            if self._migrate():
-                try:
-                    self._save()
-                except Exception:
-                    pass
+            for rec in self._data.values():
+                if isinstance(rec, dict):
+                    _normalize(rec)
 
     def _save(self) -> None:
         tmp = self.path + ".tmp"
@@ -93,50 +100,16 @@ class LicenseStore:
         os.replace(tmp, self.path)
 
     @staticmethod
-    def _owner_user_for(key: str, tg_id: Optional[str]) -> str:
-        if tg_id:
-            return "tg" + str(tg_id)
-        return "k" + hashlib.sha256(key.encode()).hexdigest()[:10]
-
-    def _migrate(self) -> bool:
-        """Upgrade records written by the single-device version. Returns True if anything changed.
-        A legacy Telegram-bound key keeps its one slot as a placeholder device that is adopted by the
-        first device opened from that same Telegram account. Legacy keys that were already activated
-        get max_devices = 1; raise it with /setdevices or the admin panel."""
-        changed = False
-        for k, rec in self._data.items():
-            if not isinstance(rec.get("devices"), dict):
-                rec["devices"] = {}
-                changed = True
-            md = rec.get("max_devices")
-            if not isinstance(md, int) or isinstance(md, bool) or md < 1:
-                rec["max_devices"] = 1
-                changed = True
-            if rec.get("activated_at") is not None:
-                if not rec.get("owner_user"):
-                    rec["owner_user"] = self._owner_user_for(k, rec.get("tg_id"))
-                    changed = True
-                if rec.get("tg_id") and not rec["devices"]:
-                    ts = float(rec.get("activated_at") or 0)
-                    rec["devices"]["legacy-tg" + str(rec["tg_id"])] = {
-                        "label": "legacy (Telegram " + str(rec["tg_id"]) + ")", "tg_id": str(rec["tg_id"]),
-                        "ip": "", "ua": "", "first": ts, "last": ts, "legacy": True,
-                    }
-                    changed = True
-        return changed
-
-    # -- creation / lookup
-    @staticmethod
     def _new_key() -> str:
         parts = ["".join(secrets.choice(_KEY_ALPHABET) for _ in range(4)) for _ in range(3)]
         return KEY_PREFIX + "-" + "-".join(parts)
 
     def generate(self, days: int = 30, credits: int = 0, count: int = 1, note: str = "",
-                 max_devices: Optional[int] = None) -> List[str]:
+                 max_devices: int = 1) -> List[str]:
+        max_devices = _clamp_devices(max_devices)
         days = max(0, int(days))
         credits = max(0, int(credits))
         count = max(1, min(50, int(count)))
-        md = self.default_devices if max_devices is None else max(1, min(MAX_DEVICES_CAP, int(max_devices)))
         out: List[str] = []
         with self._lock:
             for _ in range(count):
@@ -147,7 +120,7 @@ class LicenseStore:
                     "days": days, "credits": credits, "created": time.time(),
                     "note": str(note or "")[:80], "revoked": False,
                     "activated_at": None, "expires_at": None, "tg_id": None,
-                    "owner_user": None, "max_devices": md, "devices": {},
+                    "max_devices": max_devices, "devices": [],
                 }
                 out.append(k)
             self._save()
@@ -163,97 +136,89 @@ class LicenseStore:
         exp = rec.get("expires_at")
         return bool(exp) and now >= float(exp)
 
-    # -- login / session
-    def activate(self, key: str, tg_id: Optional[str], device_id: str, ip: str = "", ua: str = "",
-                 label: str = "") -> Tuple[bool, str, Optional[dict], bool]:
-        """Register (or refresh) a device for a key. Returns (ok, error, record, first_activation).
-        Nothing is modified when the call fails."""
+    def activate(self, key: str, tg_id: Optional[str],
+                 web_id: Optional[str] = None) -> Tuple[bool, str, Optional[dict], bool]:
+        """Returns (ok, error, record, first_activation). The device is the verified Telegram
+        id when there is one, otherwise the browser's web id. A key accepts up to
+        max_devices different devices; a device that is already linked always gets back in."""
         k = normalize_key(key)
         now = time.time()
+        dev = make_device_id(tg_id, web_id)
         with self._lock:
             rec = self._data.get(k)
             if not rec:
                 return False, "Invalid key", None, False
             if rec.get("revoked"):
                 return False, "This key has been revoked", None, False
-            if not valid_device_id(device_id):
-                return False, "Device ID missing - reload the page and try again", None, False
+            if not dev:
+                return False, "Device could not be identified - open it from the bot or allow cookies", None, False
             first = rec.get("activated_at") is None
             if not first and self._expired(rec, now):
                 return False, "This key has expired", None, False
-            devs = rec.setdefault("devices", {})
-            dev = devs.get(device_id)
-            if dev is None and tg_id:
-                for did, d in list(devs.items()):
-                    if d.get("legacy") and str(d.get("tg_id")) == str(tg_id):
-                        dev = devs.pop(did)
-                        dev.pop("legacy", None)
-                        devs[device_id] = dev
-                        break
-            if dev is None:
-                maxd = max(1, int(rec.get("max_devices", 1) or 1))
-                if len(devs) >= maxd:
-                    return False, (f"Device limit reached ({len(devs)}/{maxd}). "
-                                   "Ask the admin to remove a device or raise the limit"), None, False
-                dev = {"first": now}
-                devs[device_id] = dev
-            dev.update({"label": str(label or "")[:40], "tg_id": str(tg_id) if tg_id else dev.get("tg_id"),
-                        "ip": str(ip or "")[:64], "ua": str(ua or "")[:160], "last": now})
+            devs = rec["devices"]
+            known = next((d for d in devs if d["id"] == dev), None)
+            if known is None and len(devs) >= rec["max_devices"]:
+                return False, (f"Device limit reached ({len(devs)}/{rec['max_devices']}) - "
+                               "this key is already used on its maximum number of devices"), None, False
             if first:
+                rec["bonus_pending"] = True
                 rec["activated_at"] = now
-                d_days = int(rec.get("days", 0) or 0)
-                rec["expires_at"] = (now + d_days * 86400) if d_days > 0 else 0
-                rec["owner_user"] = self._owner_user_for(k, tg_id)
-            if tg_id and not rec.get("tg_id"):
-                rec["tg_id"] = str(tg_id)
+                rec["expires_at"] = (now + int(rec.get("days", 0)) * 86400) if int(rec.get("days", 0)) > 0 else 0
+            if known is None:
+                devs.append({"id": dev, "first_seen": now, "last_seen": now})
+            else:
+                known["last_seen"] = now
+            _sync_tg(rec)
             self._save()
             return True, "", copy.deepcopy(rec), first
 
-    def session_ok(self, key: str, device_id: Optional[str]) -> bool:
-        k = normalize_key(key)
+    def find_for_tg(self, tg_id: str) -> Optional[str]:
+        """Newest usable key already linked to this Telegram id (used to open the
+        dashboard without asking for the key again after the bot activated it)."""
+        now = time.time()
         with self._lock:
-            rec = self._data.get(k)
+            best, best_t = None, -1.0
+            for k, rec in self._data.items():
+                if not any(d["id"] == "tg:" + str(tg_id) for d in rec.get("devices", [])) or rec.get("revoked"):
+                    continue
+                if rec.get("activated_at") is None or self._expired(rec, now):
+                    continue
+                if float(rec.get("activated_at") or 0) > best_t:
+                    best, best_t = k, float(rec.get("activated_at") or 0)
+            return best
+
+    def claim_bonus(self, key: str) -> int:
+        """Credits of a key, returned exactly once after its first activation (whether that
+        happened in the bot chat or in the web page). Keys activated before this field
+        existed have no pending flag and never pay twice."""
+        with self._lock:
+            rec = self._data.get(normalize_key(key))
+            if not rec or not rec.get("bonus_pending"):
+                return 0
+            rec["bonus_pending"] = False
+            self._save()
+            return max(0, int(rec.get("credits", 0)))
+
+    def session_ok(self, key: str, device_id: Optional[str]) -> bool:
+        """device_id is 'tg:<id>' / 'web:<id>'; a bare numeric string is read as a Telegram id."""
+        dev = str(device_id or "")
+        if dev.isdigit():
+            dev = "tg:" + dev
+        with self._lock:
+            rec = self._data.get(normalize_key(key))
             if not rec or rec.get("revoked") or rec.get("activated_at") is None:
                 return False
-            now = time.time()
-            if self._expired(rec, now):
+            if self._expired(rec, time.time()):
                 return False
-            dev = (rec.get("devices") or {}).get(str(device_id or ""))
-            if dev is None:
-                return False
-            if now - float(dev.get("last", 0) or 0) > 300:
-                dev["last"] = now
-                try:
-                    self._save()
-                except Exception:
-                    pass
-            return True
+            return bool(dev) and any(d["id"] == dev for d in rec["devices"])
 
-    # -- admin views
     def listing(self) -> List[dict]:
         with self._lock:
-            out = []
-            for k, v in self._data.items():
-                r = copy.deepcopy(v)
-                r["devices"] = self._device_rows(v)
-                r["key"] = k
-                out.append(r)
+            out = [{"key": k, **copy.deepcopy(v)} for k, v in self._data.items()]
         out.sort(key=lambda x: x.get("created", 0), reverse=True)
         return out
 
-    @staticmethod
-    def _device_rows(rec: dict) -> List[dict]:
-        rows = [{"id": did, **d} for did, d in (rec.get("devices") or {}).items()]
-        rows.sort(key=lambda x: x.get("last", 0), reverse=True)
-        return rows
-
-    def device_list(self, key: str) -> Optional[List[dict]]:
-        with self._lock:
-            rec = self._data.get(normalize_key(key))
-            return copy.deepcopy(self._device_rows(rec)) if rec else None
-
-    # -- admin actions
-    def action(self, key: str, action: str, days: int = 0, arg: str = "") -> Tuple[bool, str]:
+    def action(self, key: str, action: str, days: int = 0) -> Tuple[bool, str]:
         k = normalize_key(key)
         with self._lock:
             rec = self._data.get(k)
@@ -263,30 +228,9 @@ class LicenseStore:
                 rec["revoked"] = True
             elif action == "unrevoke":
                 rec["revoked"] = False
-            elif action in ("reset_bind", "clear_devices"):
-                rec["devices"] = {}
-                rec["tg_id"] = None
-            elif action == "set_devices":
-                try:
-                    n = int(str(arg).strip())
-                except ValueError:
-                    return False, "Device limit must be a number"
-                if n < 1 or n > MAX_DEVICES_CAP:
-                    return False, f"Device limit must be 1-{MAX_DEVICES_CAP}"
-                used = len(rec.get("devices") or {})
-                if n < used:
-                    return False, f"{used} devices are signed in - remove some first"
-                rec["max_devices"] = n
-            elif action == "remove_device":
-                ref = str(arg or "").strip()
-                devs = rec.get("devices") or {}
-                hits = [d for d in devs if d == ref] or (
-                    [d for d in devs if d.startswith(ref)] if len(ref) >= 4 else [])
-                if not hits:
-                    return False, "Device not found"
-                if len(hits) > 1:
-                    return False, "More than one device matches - use a longer id"
-                del devs[hits[0]]
+            elif action == "reset_bind":
+                rec["devices"] = []
+                _sync_tg(rec)
             elif action == "delete":
                 del self._data[k]
             elif action == "extend":
@@ -307,6 +251,38 @@ class LicenseStore:
             self._save()
             return True, ""
 
+    def set_max_devices(self, key: str, n: Any) -> Tuple[bool, str]:
+        try:
+            n = int(n)
+        except (TypeError, ValueError):
+            return False, "Device limit must be a number"
+        if not 1 <= n <= MAX_DEVICES_CAP:
+            return False, f"Device limit must be 1-{MAX_DEVICES_CAP}"
+        with self._lock:
+            rec = self._data.get(normalize_key(key))
+            if not rec:
+                return False, "Key not found"
+            rec["max_devices"] = n
+            self._save()
+            return True, ""
+
+    def remove_device(self, key: str, device_id: str) -> Tuple[bool, str]:
+        """Frees one slot; that device's open sessions stop working on their next request."""
+        with self._lock:
+            rec = self._data.get(normalize_key(key))
+            if not rec:
+                return False, "Key not found"
+            dev = str(device_id or "")
+            if dev.isdigit():
+                dev = "tg:" + dev
+            before = len(rec["devices"])
+            rec["devices"] = [d for d in rec["devices"] if d["id"] != dev]
+            if len(rec["devices"]) == before:
+                return False, "Device not found on this key"
+            _sync_tg(rec)
+            self._save()
+            return True, ""
+
     def purge_expired_unused_revoked(self) -> int:
         with self._lock:
             dead = [k for k, v in self._data.items() if v.get("revoked")]
@@ -315,6 +291,81 @@ class LicenseStore:
             if dead:
                 self._save()
             return len(dead)
+
+
+# ------------------------------------------------------------------ Telegram identity
+class TgDirectory:
+    """Everyone the bot or the Web App has seen, keyed by Telegram numeric id (the only stable identity;
+    usernames and names can change). path=None keeps it in memory only."""
+
+    def __init__(self, path: Optional[str] = None):
+        self.path = path
+        self._lock = threading.RLock()
+        self._data: Dict[str, dict] = {}
+        if path:
+            try:
+                with open(path, "r", encoding="utf-8") as f:
+                    d = json.load(f)
+                self._data = d if isinstance(d, dict) else {}
+            except Exception:
+                self._data = {}
+
+    def _save(self) -> None:
+        if not self.path:
+            return
+        tmp = self.path + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(self._data, f)
+        os.replace(tmp, self.path)
+
+    def touch(self, user: Optional[dict]) -> None:
+        """Record a Telegram user dict (from a bot message or verified Web App initData)."""
+        if not isinstance(user, dict) or user.get("is_bot"):
+            return
+        uid = str(user.get("id", ""))
+        if not uid.isdigit():
+            return
+        prof = {k: str(user.get(k) or "")[:64] for k in ("first_name", "last_name", "username")}
+        now = time.time()
+        with self._lock:
+            rec = self._data.get(uid)
+            if rec is None:
+                self._data[uid] = {**prof, "first_seen": now, "last_seen": now}
+                self._save()
+                return
+            changed = any(rec.get(k) != v for k, v in prof.items())
+            if changed or now - float(rec.get("last_seen") or 0) > 600:
+                rec.update(prof)
+                rec["last_seen"] = now
+                self._save()
+
+    def get(self, tg_id: Any) -> dict:
+        with self._lock:
+            return dict(self._data.get(str(tg_id), {}))
+
+    def display(self, tg_id: Any) -> str:
+        r = self.get(tg_id)
+        if r.get("username"):
+            return "@" + r["username"]
+        name = (str(r.get("first_name") or "") + " " + str(r.get("last_name") or "")).strip()
+        return name or ("tg" + str(tg_id))
+
+    def find(self, query: str) -> Optional[str]:
+        q = str(query or "").strip().lstrip("@").lower()
+        if not q:
+            return None
+        with self._lock:
+            if q.isdigit():
+                return q if q in self._data else None
+            for uid, r in self._data.items():
+                if str(r.get("username") or "").lower() == q:
+                    return uid
+        return None
+
+    def recent(self, n: int = 10) -> List[Tuple[str, dict]]:
+        with self._lock:
+            rows = sorted(self._data.items(), key=lambda kv: float(kv[1].get("last_seen") or 0), reverse=True)
+            return [(k, dict(v)) for k, v in rows[:n]]
 
 
 # ------------------------------------------------------------------ Telegram Web App
@@ -384,66 +435,27 @@ def format_expiry(rec: dict) -> str:
     return time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime(float(exp)))
 
 
-def _fmt_ts(ts: Any) -> str:
-    try:
-        return time.strftime("%m-%d %H:%M", time.gmtime(float(ts))) if ts else "-"
-    except Exception:
-        return "-"
-
-
-def _chunks(text: str, limit: int = 3800) -> List[str]:
-    out: List[str] = []
-    cur = ""
-    for line in text.split("\n"):
-        while len(line) > limit:
-            if cur:
-                out.append(cur)
-                cur = ""
-            out.append(line[:limit])
-            line = line[limit:]
-        if len(cur) + len(line) + 1 > limit:
-            out.append(cur)
-            cur = line
-        else:
-            cur = cur + "\n" + line if cur else line
-    if cur:
-        out.append(cur)
-    return out or [""]
-
-
-# admin_exec(cmd, args, rest, uid, is_owner) -> HTML reply, or None if the command is unknown
-AdminExec = Callable[[str, List[str], str, int, bool], Awaitable[Optional[str]]]
-
-LICENSE_HELP = (
-    "<b>Licenses</b>\n"
-    "/genkey [days] [credits] [count] [devices] - create keys (days 0 = lifetime)\n"
-    "/keys [all|unused|active|expired|revoked] - latest 15 keys\n"
-    "/key KEY - full details + devices\n"
-    "/revoke KEY | /unrevoke KEY | /delkey KEY | /purgekeys (delete all revoked)\n"
-    "/extend KEY DAYS | /lifetime KEY\n"
-    "/devices KEY - list devices | /setdevices KEY N - device limit\n"
-    "/kick KEY DEVICE_ID - remove one device | /resetbind KEY - remove all devices"
-)
-
-
 class TelegramBot:
     """Long-polling bot (no webhook needed, works on Render). Sends a button that
-    opens the dashboard as a Telegram Web App. Admin ids can manage everything by chat:
-    license commands live here, the rest of the admin panel comes through admin_exec."""
+    opens the dashboard as a Telegram Web App. Admin ids can manage keys by chat."""
 
     def __init__(self, token: str, store: LicenseStore, public_url: Callable[[], str],
                  admin_ids: List[int], owner_handle: str, log: Callable[[str], None],
-                 admin_exec: Optional[AdminExec] = None, extra_help: str = ""):
+                 directory: Optional["TgDirectory"] = None):
         self.token = token
         self.store = store
         self.public_url = public_url
-        self.admin_ids = [int(x) for x in admin_ids]
+        self.admin_ids = {int(x) for x in admin_ids}
+        self.owner_id = int(admin_ids[0]) if admin_ids else 0
+        self.directory = directory if directory is not None else TgDirectory(None)
         self.owner_handle = owner_handle
         self.log = log
-        self.admin_exec = admin_exec
-        self.extra_help = extra_help
         self._session = None
         self._offset = 0
+        self._rate = RateLimiter(max_fail=6, window=600)
+        self._warned_no_https = False
+        self._menu_url = ""
+        self._last_poll_err: Optional[str] = None
 
     async def _call(self, method: str, payload: Optional[dict] = None, timeout: float = 15) -> Optional[dict]:
         import aiohttp
@@ -458,142 +470,208 @@ class TelegramBot:
             self.log(f"[TG] {method} failed: {type(e).__name__}")
             return None
 
-    def _open_markup(self) -> Optional[dict]:
-        url = (self.public_url() or "").rstrip("/")
-        rows = []
+    def _dashboard_url(self) -> str:
+        """Telegram only accepts https:// for Web App buttons."""
+        url = (self.public_url() or "").strip().rstrip("/")
         if url.startswith("https://"):
-            rows.append([{"text": "Open MATRIX GLORY BOT", "web_app": {"url": url + "/dashboard"}}])
-        rows.append([{"text": "Get Key - @" + self.owner_handle, "url": "https://t.me/" + self.owner_handle}])
-        return {"inline_keyboard": rows}
+            return url + "/dashboard"
+        if not self._warned_no_https:
+            self._warned_no_https = True
+            self.log("[TG] No https public URL yet - the dashboard button stays hidden until one exists "
+                     "(Cloudflare tunnel / hosting domain / PUBLIC_URL=https://your-domain).")
+        return ""
+
+    def _open_markup(self, open_btn: bool = True, key_btn: bool = True) -> Optional[dict]:
+        rows = []
+        dash = self._dashboard_url() if open_btn else ""
+        if dash:
+            rows.append([{"text": "Open Dashboard", "web_app": {"url": dash}}])
+        if key_btn:
+            rows.append([{"text": "Get Key - @" + self.owner_handle, "url": "https://t.me/" + self.owner_handle}])
+        return {"inline_keyboard": rows} if rows else None
 
     async def _send(self, chat_id: int, text: str, markup: Optional[dict] = None) -> None:
-        parts = _chunks(text)
-        for i, part in enumerate(parts):
-            p: Dict[str, Any] = {"chat_id": chat_id, "text": part, "parse_mode": "HTML",
-                                 "disable_web_page_preview": True}
-            if markup and i == len(parts) - 1:
-                p["reply_markup"] = markup
+        p: Dict[str, Any] = {"chat_id": chat_id, "text": text, "parse_mode": "HTML",
+                             "disable_web_page_preview": True}
+        if markup:
+            p["reply_markup"] = markup
+        d = await self._call("sendMessage", p)
+        if markup and d is not None and not d.get("ok"):
+            self.log(f"[TG] sendMessage with buttons rejected: {d.get('description')}")
+            p.pop("reply_markup", None)
             await self._call("sendMessage", p)
 
-    # -- license commands (need only the store)
-    def _license_cmd(self, cmd: str, args: List[str], uid: int) -> Optional[str]:
-        e = html.escape
-        if cmd == "/genkey":
-            try:
-                days = int(args[0]) if len(args) > 0 else 30
-                credits = int(args[1]) if len(args) > 1 else 0
-                count = int(args[2]) if len(args) > 2 else 1
-                devices = int(args[3]) if len(args) > 3 else None
-            except ValueError:
-                return "Usage: /genkey [days] [credits] [count] [devices]"
-            if days < 0 or credits < 0 or count < 1 or (devices is not None and devices < 1):
-                return "Usage: /genkey [days] [credits] [count] [devices]"
-            keys = self.store.generate(days, credits, count, note=f"tg:{uid}", max_devices=devices)
-            md = devices if devices is not None else self.store.default_devices
-            return (f"Created {len(keys)} key(s) - {days or 'lifetime'} days, {credits} credits, "
-                    f"{min(md, MAX_DEVICES_CAP)} device(s) each:\n" + "\n".join(f"<code>{k}</code>" for k in keys))
-        if cmd == "/keys":
-            flt = (args[0].lower() if args else "all")
-            if flt not in ("all", "unused", "active", "expired", "revoked"):
-                return "Usage: /keys [all|unused|active|expired|revoked]"
-            rows = [r for r in self.store.listing() if flt == "all" or license_status(r) == flt]
-            total = len(rows)
-            rows = rows[:15]
-            if not rows:
-                return "No matching keys."
-            lines = [f"<code>{r['key']}</code> | {license_status(r)} | {e(format_expiry(r))} | "
-                     f"dev {len(r['devices'])}/{r.get('max_devices', 1)}"
-                     + (f" | {e(r['note'])}" if r.get("note") else "") for r in rows]
-            return f"{total} key(s), showing {len(rows)}:\n" + "\n".join(lines)
-        if cmd == "/purgekeys":
-            return f"Deleted {self.store.purge_expired_unused_revoked()} revoked key(s)."
-        if not args:
-            return None
-        key = args[0]
-        if cmd == "/key":
-            rec = self.store.get(key)
-            if not rec:
-                return "Key not found"
-            devs = self.store.device_list(key) or []
-            head = (f"<code>{e(normalize_key(key))}</code>\nstatus: {license_status(rec)}\n"
-                    f"time: {e(format_expiry(rec))}\ncredits: {rec.get('credits', 0)}\n"
-                    f"devices: {len(devs)}/{rec.get('max_devices', 1)}"
-                    + (f"\nnote: {e(rec['note'])}" if rec.get("note") else ""))
-            return head + ("\n" + self._device_lines(devs) if devs else "")
-        if cmd == "/devices":
-            devs = self.store.device_list(key)
-            if devs is None:
-                return "Key not found"
-            rec = self.store.get(key) or {}
-            return (f"Devices {len(devs)}/{rec.get('max_devices', 1)}:\n" + self._device_lines(devs)) if devs \
-                else f"No devices yet (limit {rec.get('max_devices', 1)})."
-        simple = {"/revoke": "revoke", "/unrevoke": "unrevoke", "/resetbind": "clear_devices",
-                  "/delkey": "delete", "/lifetime": "lifetime"}
-        if cmd in simple:
-            ok, err = self.store.action(key, simple[cmd])
-            return "Done." if ok else err
-        if cmd == "/extend":
-            try:
-                days = int(args[1])
-            except (IndexError, ValueError):
-                return "Usage: /extend KEY DAYS"
-            ok, err = self.store.action(key, "extend", days)
-            return "Done." if ok else err
-        if cmd == "/setdevices":
-            if len(args) < 2:
-                return "Usage: /setdevices KEY N"
-            ok, err = self.store.action(key, "set_devices", arg=args[1])
-            return "Done." if ok else err
-        if cmd == "/kick":
-            if len(args) < 2:
-                return "Usage: /kick KEY DEVICE_ID (first 4+ characters are enough, see /devices KEY)"
-            ok, err = self.store.action(key, "remove_device", arg=args[1])
-            return "Done." if ok else err
-        return None
+    def role_of(self, uid: int) -> str:
+        if uid and uid == self.owner_id:
+            return "OWNER"
+        return "ADMIN" if uid in self.admin_ids else "USER"
+
+    def _who_text(self, tg_id: str) -> str:
+        r = self.directory.get(tg_id)
+        role = self.role_of(int(tg_id)) if tg_id.isdigit() else "USER"
+        name = (str(r.get("first_name") or "") + " " + str(r.get("last_name") or "")).strip()
+        lines = [f"ID: <code>{html.escape(tg_id)}</code>", f"Role: <b>{role}</b>"]
+        if name:
+            lines.append("Name: " + html.escape(name))
+        if r.get("username"):
+            lines.append("Username: @" + html.escape(r["username"]))
+        keys = [x for x in self.store.listing()
+                if any(d["id"] == "tg:" + tg_id for d in x.get("devices", []))]
+        for x in keys[:3]:
+            lines.append(f"Key: <code>{x['key']}</code> | "
+                         + ("revoked" if x.get("revoked") else html.escape(format_expiry(x)))
+                         + f" | devices {len(x.get('devices', []))}/{x.get('max_devices', 1)}")
+        if not keys and role == "USER":
+            lines.append("Key: none")
+        if r.get("last_seen"):
+            lines.append("Last seen: " + time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime(float(r["last_seen"]))))
+        return "\n".join(lines)
 
     @staticmethod
-    def _device_lines(devs: List[dict]) -> str:
-        e = html.escape
-        return "\n".join(
-            f"<code>{e(d['id'][:10])}</code> {e(d.get('label') or '-')}"
-            + (f" | tg {e(str(d['tg_id']))}" if d.get("tg_id") else "")
-            + f" | {e(d.get('ip') or '-')} | last {_fmt_ts(d.get('last'))}" for d in devs)
+    def _find_key_token(text: str) -> str:
+        for tok in text.replace(",", " ").replace("\n", " ").split():
+            k = normalize_key(tok).strip("`'\"")
+            if k.startswith(KEY_PREFIX) and 8 <= len(k) <= 64:
+                return k
+        return ""
+
+    async def _activate_from_chat(self, chat_id: int, uid: int, key: str) -> None:
+        bucket = "tg" + str(uid)
+        if not self._rate.allowed(bucket):
+            await self._send(chat_id, "Too many wrong keys. Try again in a few minutes.",
+                             self._open_markup(open_btn=False))
+            return
+        ok, err, rec, first = self.store.activate(key, str(uid))
+        if not ok:
+            self._rate.fail(bucket)
+            await self._send(chat_id, "\u274c " + html.escape(err), self._open_markup(open_btn=False))
+            return
+        self._rate.reset(bucket)
+        self.log(f"[TG] key activated in chat by tg {uid} (first={first})")
+        markup = self._open_markup(key_btn=False)
+        text = ("\u2705 <b>Key activated</b>" if first else "\u2705 <b>Key verified</b>") \
+            + f"\nValid until: {html.escape(format_expiry(rec))}\n"
+        if markup:
+            text += "Tap <b>Open Dashboard</b> below."
+        else:
+            text += f"The dashboard link is not ready yet. Contact @{html.escape(self.owner_handle)}."
+        await self._send(chat_id, text, markup)
 
     async def _handle(self, msg: dict) -> None:
         chat_id = msg.get("chat", {}).get("id")
         user = msg.get("from") or {}
         uid = int(user.get("id", 0) or 0)
         text = str(msg.get("text") or "").strip()
-        if not chat_id or not text.startswith("/"):
+        if not chat_id or not text or not uid:
+            return
+        self.directory.touch(user)
+        if not text.startswith("/"):
+            key = self._find_key_token(text)
+            if key:
+                await self._activate_from_chat(chat_id, uid, key)
             return
         parts = text.split()
         cmd = parts[0].split("@")[0].lower()
         args = parts[1:]
-        rest = text.split(None, 1)[1] if len(text.split(None, 1)) > 1 else ""
         is_admin = uid in self.admin_ids
-        is_owner = bool(self.admin_ids) and uid == self.admin_ids[0]
         if cmd in ("/start", "/open", "/dashboard"):
-            await self._send(chat_id,
-                "<b>MATRIX GLORY BOT</b>\nTap the button below, then enter your license key.\n"
-                f"Need a key? Contact @{html.escape(self.owner_handle)}.", self._open_markup())
+            key = self._find_key_token(" ".join(args)) if args else ""
+            if key:
+                await self._activate_from_chat(chat_id, uid, key)
+                return
+            bound = self.store.find_for_tg(str(uid))
+            if is_admin or bound:
+                await self._send(chat_id, "<b>MATRIX GLORY BOT</b>\nTap <b>Open Dashboard</b> below.",
+                                 self._open_markup(key_btn=False))
+            else:
+                await self._send(chat_id,
+                    "<b>MATRIX GLORY BOT</b>\nSend your license key here (it starts with "
+                    f"<code>{KEY_PREFIX}-</code>) and the dashboard button will appear.\n"
+                    f"Need a key? Contact @{html.escape(self.owner_handle)}.",
+                    self._open_markup(open_btn=False))
         elif cmd == "/id":
             await self._send(chat_id, f"Your Telegram ID: <code>{uid}</code>")
+        elif cmd == "/whoami":
+            await self._send(chat_id, self._who_text(str(uid)))
+        elif is_admin and cmd == "/user" and args:
+            tid = self.directory.find(args[0])
+            if not tid:
+                await self._send(chat_id, "No such Telegram user seen by the bot yet.")
+            else:
+                await self._send(chat_id, self._who_text(tid))
+        elif is_admin and cmd == "/users":
+            rows = self.directory.recent(10)
+            await self._send(chat_id, "\n".join(
+                f"<code>{k}</code> {html.escape(self.directory.display(k))} | {self.role_of(int(k))}"
+                for k, _ in rows) or "Nobody yet.")
         elif cmd == "/help":
-            lines = ["/start - open the dashboard", "/id - show your Telegram ID"]
-            out = "\n".join(lines)
+            lines = ["/start - open the dashboard", "/id - show your Telegram ID",
+                     "/whoami - your role, ID and key"]
             if is_admin:
-                out += "\n\n" + LICENSE_HELP + (("\n\n" + self.extra_help) if self.extra_help else "")
-            await self._send(chat_id, out)
-        elif is_admin:
-            reply = self._license_cmd(cmd, args, uid)
-            if reply is None and self.admin_exec:
-                try:
-                    reply = await self.admin_exec(cmd, args, rest, uid, is_owner)
-                except Exception as ex:
-                    self.log(f"[TG] admin command {cmd} failed: {type(ex).__name__}")
-                    reply = "Command failed: " + html.escape(f"{type(ex).__name__}: {ex}")
-            if reply is not None:
-                await self._send(chat_id, reply)
+                lines += ["/user ID|@username - look up a Telegram user", "/users - latest 10 users",
+                          "/genkey [days] [credits] [count] [devices] - create keys (days 0 = lifetime, devices 1-%d)" % MAX_DEVICES_CAP,
+                          "/keys - latest 10 keys", "/revoke KEY", "/unrevoke KEY", "/resetbind KEY - unlink every device",
+                          "/devices KEY - list the devices of a key", "/setdevices KEY N - change the device limit",
+                          "/rmdevice KEY DEVICE_ID - free one device (e.g. tg:123456)"]
+            await self._send(chat_id, "\n".join(lines))
+        elif is_admin and cmd == "/genkey":
+            try:
+                days = int(args[0]) if len(args) > 0 else 30
+                credits = int(args[1]) if len(args) > 1 else 0
+                count = int(args[2]) if len(args) > 2 else 1
+                devices = int(args[3]) if len(args) > 3 else 1
+            except ValueError:
+                await self._send(chat_id, "Usage: /genkey [days] [credits] [count] [devices]")
+                return
+            if not 1 <= devices <= MAX_DEVICES_CAP:
+                await self._send(chat_id, f"Devices must be 1-{MAX_DEVICES_CAP}.")
+                return
+            keys = self.store.generate(days, credits, count, note=f"tg:{uid}", max_devices=devices)
+            await self._send(chat_id, f"Created {len(keys)} key(s) - {days or 'lifetime'} days, {credits} credits, "
+                             f"{devices} device(s):\n"
+                             + "\n".join(f"<code>{k}</code>" for k in keys))
+        elif is_admin and cmd == "/keys":
+            rows = self.store.listing()[:10]
+            await self._send(chat_id, "\n".join(
+                f"<code>{r['key']}</code> | {'revoked' if r.get('revoked') else format_expiry(r)}"
+                + f" | devices {len(r.get('devices', []))}/{r.get('max_devices', 1)}" for r in rows) or "No keys yet.")
+        elif is_admin and cmd == "/devices" and args:
+            rec = self.store.get(args[0])
+            if not rec:
+                await self._send(chat_id, "Key not found")
+            else:
+                lines = [f"Devices {len(rec['devices'])}/{rec['max_devices']}:"]
+                for d in rec["devices"]:
+                    when = time.strftime("%Y-%m-%d %H:%M", time.gmtime(float(d.get("last_seen") or 0)))
+                    lines.append(f"<code>{html.escape(d['id'])}</code> | last used {when} UTC")
+                await self._send(chat_id, "\n".join(lines))
+        elif is_admin and cmd == "/setdevices" and len(args) >= 2:
+            ok, err = self.store.set_max_devices(args[0], args[1])
+            await self._send(chat_id, "Done." if ok else err)
+        elif is_admin and cmd == "/rmdevice" and len(args) >= 2:
+            ok, err = self.store.remove_device(args[0], args[1])
+            await self._send(chat_id, "Done." if ok else err)
+        elif is_admin and cmd in ("/revoke", "/unrevoke", "/resetbind") and args:
+            act = {"/revoke": "revoke", "/unrevoke": "unrevoke", "/resetbind": "reset_bind"}[cmd]
+            ok, err = self.store.action(args[0], act)
+            await self._send(chat_id, "Done." if ok else err)
+
+    async def refresh_menu(self) -> None:
+        """Point the chat menu button at the current dashboard URL; when the URL changed
+        (tunnel restart, new deploy) also tell the admins the new link."""
+        dash = self._dashboard_url()
+        if not dash or dash == self._menu_url:
+            return
+        d = await self._call("setChatMenuButton", {"menu_button": {
+            "type": "web_app", "text": "Open", "web_app": {"url": dash}}})
+        if not (d and d.get("ok")):
+            return
+        first = not self._menu_url
+        self._menu_url = dash
+        self.log(f"[TG] dashboard button now opens: {dash}")
+        for aid in self.admin_ids:
+            await self._send(aid, ("Dashboard link ready:" if first else "Dashboard link changed:")
+                             + f"\n<code>{html.escape(dash)}</code>", self._open_markup(key_btn=False))
 
     async def run(self, session) -> None:
         self._session = session
@@ -603,17 +681,21 @@ class TelegramBot:
             return
         self.log(f"[TG] Bot online as @{me['result'].get('username')}")
         await self._call("deleteWebhook", {"drop_pending_updates": False})
-        url = (self.public_url() or "").rstrip("/")
-        if url.startswith("https://"):
-            await self._call("setChatMenuButton", {"menu_button": {
-                "type": "web_app", "text": "Open", "web_app": {"url": url + "/dashboard"}}})
         while True:
             try:
+                await self.refresh_menu()
                 d = await self._call("getUpdates", {"offset": self._offset, "timeout": 25,
                                                     "allowed_updates": ["message"]}, timeout=40)
                 if not d or not d.get("ok"):
+                    desc = str((d or {}).get("description") or "no response from api.telegram.org")
+                    if desc != self._last_poll_err:
+                        self._last_poll_err = desc
+                        hint = (" - the same bot token is polling somewhere else (Render, another Termux session, "
+                                "an old process). Stop the other copy.") if (d or {}).get("error_code") == 409 else ""
+                        self.log(f"[TG] getUpdates failed: {desc}{hint}")
                     await asyncio.sleep(5)
                     continue
+                self._last_poll_err = None
                 for u in d.get("result", []):
                     self._offset = int(u["update_id"]) + 1
                     if "message" in u:

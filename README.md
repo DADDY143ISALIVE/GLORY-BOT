@@ -10,10 +10,11 @@ Also change `OWNER_PASSWORD` / `ADMIN_PASSWORD` (env vars) - the defaults are pl
 
 ## How access works
 - User sends /start to the bot, taps **Open MATRIX GLORY BOT**, enters the license key -> dashboard.
-- A key starts counting on first use and links to the first Telegram account that uses it.
+- A key starts counting on first use. It can be used on up to `max_devices` devices (default 1, max 20). A device is a verified Telegram account, or a browser (long-lived `mdev` cookie) when `REQUIRE_TELEGRAM_APP=0`. Devices of the same Telegram account are one slot.
 - Admin Telegram ids open the dashboard and `/admin-panel` from the bot with no key.
 - Admin panel -> **Licenses**: create / revoke / unlink / extend / delete keys.
-- Bot admin commands: `/genkey [days] [credits] [count]` (days 0 = lifetime), `/keys`, `/revoke KEY`, `/unrevoke KEY`, `/resetbind KEY`.
+- Bot admin commands: `/genkey [days] [credits] [count] [devices]` (days 0 = lifetime), `/keys`, `/revoke KEY`, `/unrevoke KEY`, `/resetbind KEY` (unlink all devices), `/devices KEY`, `/setdevices KEY N`, `/rmdevice KEY tg:ID`.
+- Every user only sees and controls the bots, squads, logs and history they launched themselves. Each Telegram account is its own user; browser devices on one key share one user.
 - `REQUIRE_TELEGRAM_APP=0` lets a key work in a normal browser (not bound to a Telegram account).
 
 ## Render
