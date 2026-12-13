@@ -782,25 +782,6 @@ function switchTab(name, btn){
 const TGW = window.Telegram && window.Telegram.WebApp;
 try{ if(TGW){ TGW.ready(); TGW.expand(); if(TGW.setHeaderColor) TGW.setHeaderColor("#000000"); if(TGW.setBackgroundColor) TGW.setBackgroundColor("#000000"); } }catch(e){}
 const TG_INIT = (TGW && TGW.initData) || "";
-// One random id per install/browser; the server counts these against the key's device limit.
-const MX_DEVICE_ID = (function(){
-    const ok = v => typeof v === "string" && /^[A-Za-z0-9_-]{16,64}$/.test(v);
-    let id = "";
-    try{ id = localStorage.getItem("mx_device_id") || ""; }catch(e){}
-    if(!ok(id)){
-        const m = document.cookie.match(/(?:^|; )mx_device_id=([^;]+)/);
-        if(m && ok(m[1])) id = m[1];
-    }
-    if(!ok(id)){
-        const b = new Uint8Array(16);
-        try{ crypto.getRandomValues(b); }catch(e){ for(let i=0;i<16;i++) b[i] = Math.floor(Math.random()*256); }
-        id = Array.from(b, x => x.toString(16).padStart(2, "0")).join("");
-    }
-    try{ localStorage.setItem("mx_device_id", id); }catch(e){}
-    try{ document.cookie = "mx_device_id=" + id + "; max-age=31536000; path=/; SameSite=Lax"; }catch(e){}
-    return id;
-})();
-const MX_DEVICE_LABEL = ((TGW && TGW.platform) ? "Telegram " + TGW.platform : "Browser").slice(0, 40);
 let _gateStarted = false;
 function mxOpenOwner(){
     const url = "https://t.me/Sakin6ix9ine";
@@ -814,11 +795,13 @@ async function ensureAccess(){
     try{ tried = sessionStorage.getItem("mx_admin_try") === "1"; }catch(e){}
     if(TG_INIT && !tried){
         try{ sessionStorage.setItem("mx_admin_try", "1"); }catch(e){}
-        try{
-            const r = await fetch("/api/auth/tg_admin", {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({init_data: TG_INIT})});
-            const d = await r.json();
-            if(d.ok){ location.reload(); return; }
-        }catch(e){}
+        for(const ep of ["/api/auth/tg_admin", "/api/auth/tg_auto"]){
+            try{
+                const r = await fetch(ep, {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({init_data: TG_INIT})});
+                const d = await r.json();
+                if(d.ok){ location.reload(); return; }
+            }catch(e){}
+        }
     }
     mxShowGate();
 }
@@ -843,7 +826,7 @@ async function mxSubmitKey(e){
     btn.disabled = true;
     btn.innerHTML = '<i class="fa-solid fa-circle-notch fa-spin"></i> Verifying';
     try{
-        const r = await fetch("/api/auth/key", {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({key, init_data: TG_INIT, device_id: MX_DEVICE_ID, label: MX_DEVICE_LABEL})});
+        const r = await fetch("/api/auth/key", {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({key, init_data: TG_INIT})});
         const d = await r.json();
         if(d.ok){
             btn.innerHTML = '<i class="fa-solid fa-check"></i> Access granted';
@@ -866,13 +849,13 @@ async function loadMe(){
         try{ sessionStorage.removeItem("mx_admin_try"); }catch(x){}
         me = d;
         _applyGeneratorStatus(d.generator_status);
-        const dispName = d.username === "__owner__" ? "Owner" : (d.username === "__admin__" ? "Admin" : d.username);
+        const dispName = d.display_name || (d.username === "__owner__" ? "Owner" : (d.username === "__admin__" ? "Admin" : d.username));
         document.getElementById("credits-value").innerText = d.credits;
         const initial = (dispName || "U")[0].toUpperCase();
         document.getElementById("tb-avatar").innerText = initial;
         document.getElementById("acc-username").innerText = dispName;
         document.getElementById("acc-credits").innerText = d.credits;
-        document.getElementById("avatar-uname").innerText = "@" + dispName.toLowerCase() + (d.license ? (d.license.lifetime ? " \u00b7 LIFETIME" : " \u00b7 " + d.license.days_left + "d left") : "");
+        document.getElementById("avatar-uname").innerText = (d.is_admin ? d.role + " \u00b7 " : "") + (d.tg_id ? "TG " + d.tg_id : "@" + dispName.toLowerCase()) + (d.license ? (d.license.lifetime ? " \u00b7 LIFETIME" : " \u00b7 " + d.license.days_left + "d left") : "");
         const admBtn = document.getElementById("menu-admin-btn");
         if(admBtn) admBtn.style.display = d.is_admin ? "flex" : "none";
         updateLaunchButton();
