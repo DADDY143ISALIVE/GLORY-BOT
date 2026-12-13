@@ -122,7 +122,7 @@ GENERATE_BATCH_TIMEOUT = 105.0
 
 # ==================== MATRIX GLORY BOT — TELEGRAM & LICENSE CONFIG ====================
 # >>> PASTE YOUR TELEGRAM BOT TOKEN HERE (from @BotFather), or set env TELEGRAM_BOT_TOKEN on Render <<<
-TELEGRAM_BOT_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip() or "8996708748:AAFswuuMod8VPtc87WMeQA_sUdPEhPMu6W0"
+TELEGRAM_BOT_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip() or "8996708748:AAEPnZ3OUje4SvWVJsDZHeLdP7x4bWdQeXw"
 # >>> ADMIN TELEGRAM USER IDS (numbers). First id = OWNER, the rest = ADMIN. Env: ADMIN_TG_IDS="111,222" <<<
 # Admins open the dashboard / admin panel from the bot with NO key and can use /genkey in the bot chat.
 ADMIN_TG_IDS = [int(x) for x in os.environ.get("ADMIN_TG_IDS", "").replace(" ", "").split(",") if x.isdigit()] or [6699391825]
@@ -134,8 +134,18 @@ PUBLIC_URL = os.environ.get("PUBLIC_URL", "").strip()
 REQUIRE_TELEGRAM_APP = os.environ.get("REQUIRE_TELEGRAM_APP", "1") != "0"
 LICENSE_REQUIRED = os.environ.get("LICENSE_REQUIRED", "1") != "0"
 
+# Free 24h trial from the bot: the user must be a member of every channel in TRIAL_CHANNELS (checked live).
+# The bot must be an ADMIN of each channel. Entries: @publicchannel  or  -1001234567890|https://t.me/+InviteHash
+# Empty = trial disabled. One trial per Telegram account, max TRIAL_MAX users in total, 1 device each.
+TRIAL_CHANNELS, _TRIAL_CHANNELS_BAD = matrix_auth.parse_trial_channels(os.environ.get("TRIAL_CHANNELS", "@devmatrixcore,@team_phantom69"))
+TRIAL_MAX = int(os.environ.get("TRIAL_MAX", "200") or 200)
+TRIAL_CREDITS = int(os.environ.get("TRIAL_CREDITS", "4") or 4)
+TRIAL_CHECK_SECONDS = int(os.environ.get("TRIAL_CHECK_SECONDS", "120") or 120)
+TRIALS_FILE = os.path.join(APP_DATA_DIR, "trials.json")
+
 LICENSES = matrix_auth.LicenseStore(LICENSES_FILE)
-TG_DIR = matrix_auth.TgDirectory(os.path.join(APP_DATA_DIR, "tg_users.json"))
+TRIALS = matrix_auth.TrialStore(TRIALS_FILE)
+TG_DIR =matrix_auth.TgDirectory(os.path.join(APP_DATA_DIR, "tg_users.json"))
 _KEY_RATE = matrix_auth.RateLimiter(max_fail=8, window=600)
 
 
@@ -5024,8 +5034,15 @@ async def _start_tg_bot(app):
     elif _public_url():
         print_info(f"Public URL (hosting domain) -> {_public_url()}/dashboard")
     session = aiohttp.ClientSession()   # default TLS verification (the shared session disables it)
+    for bad in _TRIAL_CHANNELS_BAD:
+        print_warning(f"[TRIAL] ignored invalid TRIAL_CHANNELS entry: {bad!r} "
+                      "(use @channel or -100123...|https://t.me/+invite)")
+    if not TRIAL_CHANNELS:
+        print_info("[TRIAL] disabled - set TRIAL_CHANNELS to enable the free 24h trial")
     bot = matrix_auth.TelegramBot(token, LICENSES, _public_url, ADMIN_TG_IDS, OWNER_HANDLE,
-                                  lambda m: bot_state.log(m, "info"), TG_DIR)
+                                  lambda m: bot_state.log(m, "info"), TG_DIR,
+                                  trials=TRIALS, trial_channels=TRIAL_CHANNELS, trial_credits=TRIAL_CREDITS,
+                                  trial_max=TRIAL_MAX, trial_check_seconds=TRIAL_CHECK_SECONDS)
     app["tg_session"] = session
     app["tg_task"] = asyncio.create_task(bot.run(session))
 

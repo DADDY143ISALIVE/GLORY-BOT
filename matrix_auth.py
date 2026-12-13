@@ -25,6 +25,7 @@ _KEY_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 
 
 MAX_DEVICES_CAP = 20
+SUSPEND_REASON = "trial_left_channel"
 _WEB_ID_RE = re.compile(r"[0-9a-f]{16,64}")
 
 
@@ -107,7 +108,7 @@ class LicenseStore:
         return KEY_PREFIX + "-" + "-".join(parts)
 
     def generate(self, days: int = 30, credits: int = 0, count: int = 1, note: str = "",
-                 max_devices: int = 1) -> List[str]:
+                 max_devices: int = 1, trial_tg: Optional[str] = None) -> List[str]:
         max_devices = _clamp_devices(max_devices)
         days = max(0, int(days))
         credits = max(0, int(credits))
@@ -124,6 +125,8 @@ class LicenseStore:
                     "activated_at": None, "expires_at": None, "tg_id": None,
                     "max_devices": max_devices, "devices": [],
                 }
+                if trial_tg:
+                    self._data[k]["trial_tg"] = str(trial_tg)
                 out.append(k)
             self._save()
         return out
@@ -228,8 +231,10 @@ class LicenseStore:
                 return False, "Key not found"
             if action == "revoke":
                 rec["revoked"] = True
+                rec.pop("revoke_reason", None)   # an admin revoke is never auto-lifted by the trial watcher
             elif action == "unrevoke":
                 rec["revoked"] = False
+                rec.pop("revoke_reason", None)
             elif action == "reset_bind":
                 rec["devices"] = []
                 _sync_tg(rec)
@@ -285,6 +290,27 @@ class LicenseStore:
             self._save()
             return True, ""
 
+    def set_suspended(self, key: str, suspended: bool) -> bool:
+        """Trial keys only: pause (revoke with reason SUSPEND_REASON) or resume a key when its owner
+        leaves or rejoins the required channels. An admin revoke is left untouched in both directions.
+        Returns True when the state changed."""
+        with self._lock:
+            rec = self._data.get(normalize_key(key))
+            if not rec:
+                return False
+            if suspended:
+                if rec.get("revoked"):
+                    return False
+                rec["revoked"] = True
+                rec["revoke_reason"] = SUSPEND_REASON
+            else:
+                if not (rec.get("revoked") and rec.get("revoke_reason") == SUSPEND_REASON):
+                    return False
+                rec["revoked"] = False
+                rec.pop("revoke_reason", None)
+            self._save()
+            return True
+
     def purge_expired_unused_revoked(self) -> int:
         with self._lock:
             dead = [k for k, v in self._data.items() if v.get("revoked")]
@@ -293,6 +319,105 @@ class LicenseStore:
             if dead:
                 self._save()
             return len(dead)
+
+
+# ------------------------------------------------------------------ free trial
+TRIAL_DAYS = 1   # 24 hours; LicenseStore counts whole days from first activation
+
+_CHAN_USERNAME_RE = re.compile(r"@[A-Za-z][A-Za-z0-9_]{4,31}")
+_CHAN_NUMERIC_RE = re.compile(r"-100\d{5,14}")
+
+
+def parse_trial_channels(raw: str) -> Tuple[List[Tuple[Any, str, str]], List[str]]:
+    """Parse TRIAL_CHANNELS: comma separated entries, each one of
+         @publicchannel            (link is built from the username)
+         https://t.me/publicchannel
+         -1001234567890|https://t.me/+InviteHash   (private channel: numeric id plus an invite link)
+    Returns ([(chat_id, join_link, label)], [rejected entries]). chat_id is an int for numeric ids."""
+    chans: List[Tuple[Any, str, str]] = []
+    bad: List[str] = []
+    for item in str(raw or "").replace("\n", ",").split(","):
+        item = item.strip()
+        if not item:
+            continue
+        chat_part, _, link = item.partition("|")
+        chat_part, link = chat_part.strip(), link.strip()
+        m = re.fullmatch(r"(?:https?://)?t\.me/([A-Za-z][A-Za-z0-9_]{4,31})/?", chat_part)
+        if m:
+            chat_part = "@" + m.group(1)
+        if _CHAN_USERNAME_RE.fullmatch(chat_part):
+            chans.append((chat_part, link or "https://t.me/" + chat_part[1:], chat_part))
+        elif _CHAN_NUMERIC_RE.fullmatch(chat_part) and link.startswith("https://"):
+            chans.append((int(chat_part), link, "private channel"))
+        else:
+            bad.append(item)
+    return chans, bad
+
+
+class TrialStore:
+    """One free trial per Telegram account, ever. {tg_id: {key, claimed_at}} survives key deletion,
+    so removing a trial key does not hand out a second one."""
+
+    def __init__(self, path: str):
+        self.path = path
+        self._lock = threading.RLock()
+        self._data: Dict[str, dict] = {}
+        try:
+            with open(path, "r", encoding="utf-8") as f:
+                d = json.load(f)
+            self._data = d if isinstance(d, dict) else {}
+        except Exception:
+            self._data = {}
+
+    def _save(self) -> None:
+        tmp = self.path + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(self._data, f, indent=2)
+        os.replace(tmp, self.path)
+
+    def get(self, tg_id: Any) -> Optional[dict]:
+        with self._lock:
+            rec = self._data.get(str(tg_id))
+            return dict(rec) if rec else None
+
+    def items(self) -> List[Tuple[str, dict]]:
+        with self._lock:
+            return [(k, dict(v)) for k, v in self._data.items()]
+
+    def count(self) -> int:
+        with self._lock:
+            return len(self._data)
+
+    def claim(self, tg_id: Any, licenses: "LicenseStore", credits: int = 0,
+              max_claims: int = 200) -> Tuple[str, dict]:
+        """Atomic. Returns ("new", rec) after creating and activating a 24h single-device key for this
+        Telegram id, ("exists", rec) when the account already used its trial, or ("full", {}) when
+        max_claims accounts have already taken one (an existing claimant is never turned away)."""
+        uid = str(tg_id)
+        with self._lock:
+            old = self._data.get(uid)
+            if old:
+                return "exists", dict(old)
+            if len(self._data) >= max_claims:
+                return "full", {}
+            key = licenses.generate(TRIAL_DAYS, credits, 1, note="trial tg:" + uid,
+                                    max_devices=1, trial_tg=uid)[0]
+            ok, err, _rec, _first = licenses.activate(key, uid)
+            if not ok:   # a brand new key cannot be refused; if it ever is, do not burn the claim
+                licenses.action(key, "delete")
+                raise RuntimeError("trial key activation failed: " + err)
+            rec = {"key": key, "claimed_at": time.time()}
+            self._data[uid] = rec
+            self._save()
+            return "new", dict(rec)
+
+    def reset(self, tg_id: Any) -> Optional[str]:
+        """Forget a claim so the account can take a new trial; returns the old key (or None)."""
+        with self._lock:
+            rec = self._data.pop(str(tg_id), None)
+            if rec:
+                self._save()
+            return rec.get("key") if rec else None
 
 
 # ------------------------------------------------------------------ Telegram identity
@@ -443,8 +568,19 @@ class TelegramBot:
 
     def __init__(self, token: str, store: LicenseStore, public_url: Callable[[], str],
                  admin_ids: List[int], owner_handle: str, log: Callable[[str], None],
-                 directory: Optional["TgDirectory"] = None):
+                 directory: Optional["TgDirectory"] = None,
+                 trials: Optional["TrialStore"] = None,
+                 trial_channels: Optional[List[Tuple[Any, str, str]]] = None,
+                 trial_credits: int = 0, trial_max: int = 200, trial_check_seconds: int = 120):
         self.token = token
+        self.trials = trials
+        self.trial_channels = list(trial_channels or [])
+        self.trial_credits = max(0, int(trial_credits))
+        self.trial_max = max(1, int(trial_max))
+        self.trial_interval = max(30, int(trial_check_seconds))
+        self._trial_on = bool(self.trials is not None and self.trial_channels)
+        self._trial_last: Dict[int, float] = {}
+        self._trial_err_seen: set = set()
         self.store = store
         self.public_url = public_url
         self.admin_ids = {int(x) for x in admin_ids}
@@ -485,8 +621,11 @@ class TelegramBot:
                      + (" " + hint if hint else ""))
         return ""
 
-    def _open_markup(self, open_btn: bool = True, key_btn: bool = True) -> Optional[dict]:
+    def _open_markup(self, open_btn: bool = True, key_btn: bool = True,
+                     trial_btn: bool = False) -> Optional[dict]:
         rows = []
+        if trial_btn and self._trial_on:
+            rows.append([{"text": "\U0001F381 Free 24h Trial", "callback_data": "trial"}])
         dash = self._dashboard_url() if open_btn else ""
         if dash:
             rows.append([{"text": "Open Dashboard", "web_app": {"url": dash}}])
@@ -561,6 +700,201 @@ class TelegramBot:
             text += f"The dashboard link is not ready yet. Contact @{html.escape(self.owner_handle)}."
         await self._send(chat_id, text, markup)
 
+    # ---------------------------------------------------------------- free trial
+    @staticmethod
+    def _is_member_result(result: dict) -> bool:
+        st = str((result or {}).get("status") or "")
+        return st in ("creator", "administrator", "member") or (st == "restricted" and bool(result.get("is_member")))
+
+    async def _check_member(self, uid: int) -> Tuple[str, List[str]]:
+        """Live getChatMember on every required channel. Returns ('ok'|'missing'|'error', labels of
+        channels the user is missing). 'error' = could not verify (bot not admin there, wrong id, API down):
+        never treated as joined."""
+        missing: List[str] = []
+        errored = False
+        for chat, _link, label in self.trial_channels:
+            d = await self._call("getChatMember", {"chat_id": chat, "user_id": uid})
+            if d is None:
+                errored = True
+                continue
+            if d.get("ok"):
+                if not self._is_member_result(d.get("result") or {}):
+                    missing.append(label)
+                continue
+            desc = str(d.get("description") or "")
+            low = desc.lower()
+            if "user not found" in low or "participant_id_invalid" in low:
+                missing.append(label)
+                continue
+            errored = True
+            if (label, desc) not in self._trial_err_seen:
+                self._trial_err_seen.add((label, desc))
+                self.log(f"[TRIAL] cannot verify {label}: {desc} - the bot must be an ADMIN of that channel")
+                for aid in self.admin_ids:
+                    await self._send(aid, f"⚠️ Trial check cannot read <b>{html.escape(label)}</b>: "
+                                          f"{html.escape(desc)}\nAdd the bot as an admin of that channel.")
+        if missing:
+            return "missing", missing
+        return ("error" if errored else "ok"), []
+
+    def _trial_join_markup(self) -> dict:
+        rows = [[{"text": "➡️ Join " + label, "url": link}] for _c, link, label in self.trial_channels]
+        rows.append([{"text": "✅ Verify", "callback_data": "trial_verify"}])
+        return {"inline_keyboard": rows}
+
+    async def _answer(self, cq_id: Optional[str], text: str = "", alert: bool = False) -> None:
+        if cq_id:
+            await self._call("answerCallbackQuery", {"callback_query_id": cq_id, "text": text[:190],
+                                                     "show_alert": alert})
+
+    async def _trial_request(self, chat_id: int, uid: int, cq_id: Optional[str] = None,
+                             verify: bool = False) -> None:
+        """/trial or the trial buttons. Verifies channel membership live, then hands out the key."""
+        if not self._trial_on:
+            await self._answer(cq_id, "Trial is not available right now.", True)
+            await self._send(chat_id, f"The free trial is not available right now. Contact @{html.escape(self.owner_handle)}.")
+            return
+        now = time.time()
+        if now - self._trial_last.get(uid, 0.0) < 3.0:
+            await self._answer(cq_id, "Please wait a few seconds.")
+            return
+        if len(self._trial_last) > 2000:
+            self._trial_last = {k: v for k, v in self._trial_last.items() if now - v < 60}
+        self._trial_last[uid] = now
+
+        old = self.trials.get(str(uid))
+        if old:
+            await self._answer(cq_id)
+            await self._trial_status(chat_id, uid, old)
+            return
+
+        state, missing = await self._check_member(uid)
+        if state == "missing":
+            names = ", ".join(missing)
+            await self._answer(cq_id, "❌ Not joined yet: " + names + "\nJoin, then tap Verify.", True)
+            if not verify:
+                await self._send(chat_id, "<b>\U0001F381 Free 24h trial</b>\nJoin the channel(s) below, "
+                                          "then tap <b>Verify</b>. Each account gets one trial.",
+                                 self._trial_join_markup())
+            return
+        if state == "error":
+            await self._answer(cq_id, "Verification is temporarily unavailable. Try again in a minute.", True)
+            return
+
+        status, rec = self.trials.claim(str(uid), self.store, self.trial_credits, self.trial_max)
+        if status == "full":
+            await self._answer(cq_id, "Trial slots are full.", True)
+            await self._send(chat_id, "All free trial slots are taken. "
+                                      f"Contact @{html.escape(self.owner_handle)} for a key.",
+                             self._open_markup(open_btn=False))
+            return
+        if status == "exists":   # lost a double-tap race: the other tap already issued the key
+            await self._answer(cq_id)
+            await self._trial_status(chat_id, uid, rec)
+            return
+        await self._answer(cq_id, "✅ Verified!")
+        krec = self.store.get(rec["key"]) or {}
+        self.log(f"[TRIAL] key issued to tg {uid} ({self.trials.count()}/{self.trial_max})")
+        markup = self._open_markup(key_btn=False)
+        text = ("✅ <b>Channel membership verified</b>\n\U0001F381 Your 24h trial key (1 device):\n"
+                f"<code>{rec['key']}</code>\nValid until: {html.escape(format_expiry(krec))}\n"
+                "Stay in the channel(s): leaving pauses the key until you rejoin.\n")
+        text += "Tap <b>Open Dashboard</b> below." if markup else \
+            f"The dashboard link is not ready yet. Contact @{html.escape(self.owner_handle)}."
+        await self._send(chat_id, text, markup)
+
+    async def _trial_status(self, chat_id: int, uid: int, rec: dict) -> None:
+        """Account already took its trial: show where that key stands (re-checks the channels first so
+        a user who just rejoined is restored immediately)."""
+        krec = self.store.get(rec["key"])
+        if not krec or self.store._expired(krec, time.time()):
+            await self._send(chat_id, "You already used your free trial and it has ended.\n"
+                                      f"Need a key? Contact @{html.escape(self.owner_handle)}.",
+                             self._open_markup(open_btn=False))
+            return
+        await self._reverify_trial(uid, notify=False)
+        krec = self.store.get(rec["key"]) or krec
+        if krec.get("revoked") and krec.get("revoke_reason") == SUSPEND_REASON:
+            await self._send(chat_id, "⏸ Your trial key is paused because you are not in the required "
+                                      "channel(s). Join them and tap Verify.", self._trial_join_markup())
+            return
+        if krec.get("revoked"):
+            await self._send(chat_id, "This trial key was revoked. "
+                                      f"Contact @{html.escape(self.owner_handle)}.")
+            return
+        await self._send(chat_id, f"You already have a trial key:\n<code>{rec['key']}</code>\n"
+                                  f"Valid until: {html.escape(format_expiry(krec))}",
+                         self._open_markup(key_btn=False))
+
+    async def _reverify_trial(self, uid: int, notify: bool = True) -> Optional[str]:
+        """Live-check one trial owner and pause/resume the key accordingly. Verification errors change nothing."""
+        rec = self.trials.get(str(uid)) if self._trial_on else None
+        if not rec:
+            return None
+        krec = self.store.get(rec["key"])
+        if not krec or self.store._expired(krec, time.time()):
+            return None
+        if krec.get("revoked") and krec.get("revoke_reason") != SUSPEND_REASON:
+            return None
+        state, missing = await self._check_member(uid)
+        if state == "missing":
+            if self.store.set_suspended(rec["key"], True):
+                self.log(f"[TRIAL] key paused: tg {uid} left {', '.join(missing)}")
+                if notify:
+                    await self._send(uid, "⏸ Your trial key is paused: you left "
+                                          + html.escape(", ".join(missing)) + ".\nRejoin to restore it.",
+                                     self._trial_join_markup())
+        elif state == "ok":
+            if self.store.set_suspended(rec["key"], False):
+                self.log(f"[TRIAL] key restored: tg {uid} is back in the channel(s)")
+                if notify:
+                    await self._send(uid, "▶️ Welcome back - your trial key is active again.")
+        return state
+
+    def _is_trial_chat(self, chat: dict) -> bool:
+        cid = chat.get("id")
+        uname = ("@" + str(chat.get("username"))).lower() if chat.get("username") else ""
+        for c, _link, _label in self.trial_channels:
+            if (isinstance(c, int) and c == cid) or (isinstance(c, str) and c.lower() == uname):
+                return True
+        return False
+
+    async def _handle_chat_member(self, ev: dict) -> None:
+        """Realtime path: Telegram pushes join/leave events for channels where the bot is an admin."""
+        if not self._trial_on or not self._is_trial_chat(ev.get("chat") or {}):
+            return
+        uid = int(((ev.get("new_chat_member") or {}).get("user") or {}).get("id", 0) or 0)
+        if uid and self.trials.get(str(uid)):
+            await self._reverify_trial(uid)
+
+    async def _handle_callback(self, cq: dict) -> None:
+        user = cq.get("from") or {}
+        uid = int(user.get("id", 0) or 0)
+        cq_id = cq.get("id")
+        if not uid:
+            return
+        self.directory.touch(user)
+        chat_id = int(((cq.get("message") or {}).get("chat") or {}).get("id", 0) or uid)
+        data = str(cq.get("data") or "")
+        if data in ("trial", "trial_verify"):
+            await self._trial_request(chat_id, uid, cq_id, verify=(data == "trial_verify"))
+        else:
+            await self._answer(cq_id)
+
+    async def _trial_watch(self) -> None:
+        """Safety net for missed chat_member events (bot not admin, restart): sweep every trial owner."""
+        while True:
+            await asyncio.sleep(self.trial_interval)
+            try:
+                for uid, _rec in self.trials.items():
+                    if uid.isdigit():
+                        await self._reverify_trial(int(uid))
+                        await asyncio.sleep(0.1)
+            except asyncio.CancelledError:
+                raise
+            except Exception as e:
+                self.log(f"[TRIAL] sweep error: {type(e).__name__}")
+
     async def _handle(self, msg: dict) -> None:
         chat_id = msg.get("chat", {}).get("id")
         user = msg.get("from") or {}
@@ -591,8 +925,17 @@ class TelegramBot:
                 await self._send(chat_id,
                     "<b>MATRIX GLORY BOT</b>\nSend your license key here (it starts with "
                     f"<code>{KEY_PREFIX}-</code>) and the dashboard button will appear.\n"
-                    f"Need a key? Contact @{html.escape(self.owner_handle)}.",
-                    self._open_markup(open_btn=False))
+                    f"Need a key? Contact @{html.escape(self.owner_handle)}."
+                    + ("\nOr tap <b>Free 24h Trial</b>." if self._trial_on else ""),
+                    self._open_markup(open_btn=False, trial_btn=True))
+        elif cmd == "/trial":
+            await self._trial_request(chat_id, uid)
+        elif is_admin and cmd == "/resettrial" and args:
+            old = self.trials.reset(args[0]) if self.trials is not None and args[0].isdigit() else None
+            if old:
+                self.store.action(old, "revoke")
+            await self._send(chat_id, f"Trial reset, old key revoked: <code>{old}</code>" if old
+                             else "No trial claim for that Telegram ID.")
         elif cmd == "/id":
             await self._send(chat_id, f"Your Telegram ID: <code>{uid}</code>")
         elif cmd == "/whoami":
@@ -611,8 +954,10 @@ class TelegramBot:
         elif cmd == "/help":
             lines = ["/start - open the dashboard", "/id - show your Telegram ID",
                      "/whoami - your role, ID and key"]
+            if self._trial_on:
+                lines.append("/trial - free 24h trial key (join the channel first)")
             if is_admin:
-                lines += ["/user ID|@username - look up a Telegram user", "/users - latest 10 users",
+                lines += ["/resettrial ID - let a Telegram account take a new trial (revokes its old trial key)","/user ID|@username - look up a Telegram user", "/users - latest 10 users",
                           "/genkey [days] [credits] [count] [devices] - create keys (days 0 = lifetime, devices 1-%d)" % MAX_DEVICES_CAP,
                           "/keys - latest 10 keys", "/revoke KEY", "/unrevoke KEY", "/resetbind KEY - unlink every device",
                           "/devices KEY - list the devices of a key", "/setdevices KEY N - change the device limit",
@@ -685,11 +1030,25 @@ class TelegramBot:
             return
         self.log(f"[TG] Bot online as @{me['result'].get('username')}")
         await self._call("deleteWebhook", {"drop_pending_updates": False})
+        if self._trial_on:
+            self.log(f"[TRIAL] enabled: {len(self.trial_channels)} channel(s), cap {self.trial_max}, "
+                     f"{self.trials.count()} claimed")
+            watch = asyncio.create_task(self._trial_watch())
+        else:
+            watch = None
+        try:
+            await self._poll_loop()
+        finally:
+            if watch:
+                watch.cancel()
+
+    async def _poll_loop(self) -> None:
+        allowed = ["message", "callback_query", "chat_member"] if self._trial_on else ["message"]
         while True:
             try:
                 await self.refresh_menu()
                 d = await self._call("getUpdates", {"offset": self._offset, "timeout": 25,
-                                                    "allowed_updates": ["message"]}, timeout=40)
+                                                    "allowed_updates": allowed}, timeout=40)
                 if not d or not d.get("ok"):
                     desc = str((d or {}).get("description") or "no response from api.telegram.org")
                     if desc != self._last_poll_err:
@@ -702,11 +1061,15 @@ class TelegramBot:
                 self._last_poll_err = None
                 for u in d.get("result", []):
                     self._offset = int(u["update_id"]) + 1
-                    if "message" in u:
-                        try:
+                    try:
+                        if "message" in u:
                             await self._handle(u["message"])
-                        except Exception as e:
-                            self.log(f"[TG] handler error: {type(e).__name__}")
+                        elif "callback_query" in u:
+                            await self._handle_callback(u["callback_query"])
+                        elif "chat_member" in u:
+                            await self._handle_chat_member(u["chat_member"])
+                    except Exception as e:
+                        self.log(f"[TG] handler error: {type(e).__name__}")
             except asyncio.CancelledError:
                 raise
             except Exception:

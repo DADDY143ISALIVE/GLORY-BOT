@@ -29,3 +29,13 @@ Run only one copy per bot token. Two copies polling the same token give `getUpda
 
 ## Render
 `render.yaml` is included: attach a Disk at `/var/data` and set `MATRIX_DATA_DIR=/var/data`.
+
+## Free 24h trial (self-service)
+Set `TRIAL_CHANNELS` (see `.env.example`) and add the bot as an **admin** of each channel. Users then tap
+**Free 24h Trial** (or send `/trial`): the bot checks channel membership live with `getChatMember`, and only if every
+channel is joined it creates and activates a 24h, 1-device key for that Telegram account.
+- One trial per Telegram account, ever; `TRIAL_MAX` (default 200) accounts in total. Claims live in `trials.json`.
+- Leaving a channel pauses the key at once (Telegram `chat_member` event) and a sweep every `TRIAL_CHECK_SECONDS`
+  covers missed events; rejoining restores it. The 24h clock keeps running while paused. An admin `/revoke` is never lifted.
+- `/resettrial TG_ID` (admin) revokes that account's trial key and lets it claim again.
+- If the bot cannot read a channel (not admin, wrong id) it fails closed and tells the admins in chat.
