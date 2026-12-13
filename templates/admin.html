@@ -177,7 +177,7 @@ button.adm-sm.danger{background:rgba(248,113,113,.1);border-color:rgba(248,113,1
 @media(min-width:761px){
   .shell{display:grid;grid-template-columns:190px minmax(0,1fr);column-gap:22px;align-items:start}
   .topbar,.admin-intro{grid-column:1/-1}
-  .admin-nav{grid-column:1;grid-row:3 / span 7;align-self:start;top:100px;display:flex;flex-direction:column;overflow:visible;margin:0;padding:10px;border-radius:16px}
+  .admin-nav{grid-column:1;grid-row:3 / span 9;align-self:start;top:100px;display:flex;flex-direction:column;overflow:visible;margin:0;padding:10px;border-radius:16px}
   .admin-nav a{padding:11px 12px;border-radius:10px}
   .adm-bulk-bar,.stat-strip,.owner-card,.grid#tools,.section-card{grid-column:2}
   .stat-strip{margin-bottom:16px}.admin-intro{margin:18px 2px 14px}
@@ -248,9 +248,9 @@ img[src*="logo.png"], img[src*="guild-emblem"]{display:block!important;width:100
         </div>
     </div>
 
-    <div class="admin-intro"><div><div class="intro-kicker">MATRIX GLORY BOT · ADMINISTRATION</div><div class="intro-title">Welcome to your control room</div><div class="intro-copy">Manage users, credits, notices, and launches from one place.</div></div><div class="admin-tools"><input id="admin-search" class="admin-search" type="search" placeholder="Search users, coupons, history…" aria-label="Search admin records"><button class="btn btn-gold" id="refresh-admin" type="button" onclick="manualRefreshAdmin()"><i class="fa-solid fa-rotate"></i> Refresh data</button></div></div>
+    <div class="admin-intro"><div><div class="intro-kicker">MATRIX GLORY BOT · ADMINISTRATION</div><div class="intro-title">Welcome to your control room</div><div class="intro-copy">Manage users, credits, proxies, engine tuning, and launches from one place.</div></div><div class="admin-tools"><input id="admin-search" class="admin-search" type="search" placeholder="Search users, coupons, history…" aria-label="Search admin records"><button class="btn btn-gold" id="refresh-admin" type="button" onclick="manualRefreshAdmin()"><i class="fa-solid fa-rotate"></i> Refresh data</button></div></div>
 
-    <nav class="admin-nav" aria-label="Admin sections"><a class="active" href="#overview"><i class="fa-solid fa-chart-pie"></i>Overview</a><a id="nav-owner-link" href="#owner-signup-card" style="display:none"><i class="fa-solid fa-crown"></i>Owner Limits</a><a href="#squads"><i class="fa-solid fa-server"></i>Live Squads</a><a href="#logs"><i class="fa-solid fa-terminal"></i>Live Logs</a><a href="#tools"><i class="fa-solid fa-wand-magic-sparkles"></i>Quick tools</a><a href="#engine"><i class="fa-solid fa-sliders"></i>Engine</a><a href="#licenses"><i class="fa-solid fa-key"></i>Licenses</a><a href="#coupons"><i class="fa-solid fa-ticket"></i>Coupons</a><a href="#users"><i class="fa-solid fa-users"></i>Users</a><a href="#history"><i class="fa-solid fa-clock-rotate-left"></i>History</a></nav>
+    <nav class="admin-nav" aria-label="Admin sections"><a class="active" href="#overview"><i class="fa-solid fa-chart-pie"></i>Overview</a><a id="nav-owner-link" href="#owner-signup-card" style="display:none"><i class="fa-solid fa-crown"></i>Owner Limits</a><a href="#squads"><i class="fa-solid fa-server"></i>Live Squads</a><a href="#proxies"><i class="fa-solid fa-network-wired"></i>Proxies</a><a href="#licenses"><i class="fa-solid fa-key"></i>Licenses</a><a href="#logs"><i class="fa-solid fa-terminal"></i>Live Logs</a><a href="#tools"><i class="fa-solid fa-wand-magic-sparkles"></i>Quick tools</a><a href="#engine"><i class="fa-solid fa-sliders"></i>Engine</a><a href="#coupons"><i class="fa-solid fa-ticket"></i>Coupons</a><a href="#users"><i class="fa-solid fa-users"></i>Users</a><a href="#history"><i class="fa-solid fa-clock-rotate-left"></i>History</a></nav>
 
     <div class="adm-bulk-bar">
         <button class="adm-chip-btn gold" type="button" onclick="bulkAction('sync_guilds')"><i class="fa-solid fa-arrows-rotate"></i>Sync All Guilds</button>
@@ -307,6 +307,31 @@ img[src*="logo.png"], img[src*="guild-emblem"]{display:block!important;width:100
         <div class="scroll" id="squads-box" style="max-height:300px"><div class="empty"><i class="fa-solid fa-server"></i>Loading squads...</div></div>
     </div>
 
+    <div class="card section-card" id="proxies">
+        <div class="card-head" style="justify-content:space-between;flex-wrap:wrap;gap:8px">
+            <div style="display:flex;align-items:center;gap:10px"><div class="card-ic"><i class="fa-solid fa-network-wired"></i></div><div class="card-title">Guest Generator Proxies (429 Bypass)</div></div>
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+                <span id="prx-cd-status" style="font:700 10.5px JetBrains Mono,monospace;color:#6ee7b7">Direct-IP Ready</span>
+                <span id="prx-count" style="font:800 10.5px JetBrains Mono,monospace;padding:3px 9px;border-radius:999px;background:rgba(168,168,168,.12);border:1px solid rgba(168,168,168,.3);color:#b8b8b8">0 proxies</span>
+            </div>
+        </div>
+        <div class="card-body">
+            <div class="info">
+                <i class="fa-solid fa-shield-halved"></i>
+                <div>Paste 1 proxy per line to bypass Garena <b>429 Rate Limits</b> &amp; speed up 4-bot generation. Supported: <code>ip:port</code>, <code>ip:port:user:pass</code>, or <code>http://user:pass@ip:port</code>.</div>
+            </div>
+            <div class="field">
+                <label>Rotating HTTP/HTTPS Proxies (1 per line)</label>
+                <textarea id="prx-list" style="font-family:'JetBrains Mono',monospace;font-size:12px;min-height:110px" placeholder="http://user:pass@1.2.3.4:8080&#10;5.6.7.8:3128&#10;9.10.11.12:8000:myuser:mypass"></textarea>
+            </div>
+            <div class="adm-acts" style="justify-content:space-between">
+                <button class="btn btn-gold" type="button" onclick="saveProxies()"><i class="fa-solid fa-floppy-disk"></i> Save Proxies</button>
+                <button class="btn btn-danger" type="button" onclick="clearProxies()"><i class="fa-solid fa-trash"></i> Clear All</button>
+            </div>
+            <div id="prx-msg" class="msg"></div>
+        </div>
+    </div>
+
     <div class="grid" id="tools">
         <div class="card" id="notices">
             <div class="card-head"><div class="card-ic"><i class="fa-solid fa-bullhorn"></i></div><div class="card-title">Create Notice (Site-wide)</div></div>
@@ -346,14 +371,14 @@ img[src*="logo.png"], img[src*="guild-emblem"]{display:block!important;width:100
         <div class="card" id="engine">
             <div class="card-head"><div class="card-ic"><i class="fa-solid fa-sliders"></i></div><div class="card-title">Engine Live Tuning</div></div>
             <div class="card-body">
-                <div class="info"><i class="fa-solid fa-bolt"></i><div>Adjust parallel limits &amp; timeouts live without restarting the server. Set <b>0</b> for unlimited parallel matches.</div></div>
+                <div class="info"><i class="fa-solid fa-bolt"></i><div>Saved to <code>settings.json</code> and persisted across restarts. Keep Max Parallel at <b>0</b> (unlimited) and Idle at <b>15s</b> for maximum glory speed.</div></div>
                 <div class="eng-grid">
                     <div class="field"><label>Max Parallel Matches (0=Unlimited)</label><input id="eng-conc" type="number" min="0" max="100" value="0"></div>
-                    <div class="field"><label>Match Idle Timeout (sec)</label><input id="eng-idle" type="number" min="8" max="300" value="22"></div>
-                    <div class="field"><label>Search Timeout (sec)</label><input id="eng-search" type="number" min="15" max="180" value="45"></div>
+                    <div class="field"><label>Match Idle Timeout (sec)</label><input id="eng-idle" type="number" min="8" max="300" value="15"></div>
+                    <div class="field"><label>Search Timeout (sec)</label><input id="eng-search" type="number" min="15" max="180" value="28"></div>
                     <div class="field"><label>Token Cache TTL (sec)</label><input id="eng-ttl" type="number" min="300" max="43200" value="21600"></div>
                 </div>
-                <button class="btn btn-gold" style="width:100%;justify-content:center" onclick="saveEngineSettings()"><i class="fa-solid fa-check"></i> Apply Settings Live</button>
+                <button class="btn btn-gold" style="width:100%;justify-content:center" onclick="saveEngineSettings()"><i class="fa-solid fa-check"></i> Apply &amp; Save Live</button>
                 <div id="eng-msg" class="msg"></div>
             </div>
         </div>
@@ -531,6 +556,61 @@ async function saveOwnerSignupCredits(){
     }catch(e){ toast("Network error", "error"); }
 }
 
+async function loadProxies(){
+    try{
+        const r = await fetch("/api/admin/proxies");
+        const d = await r.json();
+        if(!d.ok) return;
+        const cntEl = document.getElementById("prx-count");
+        const boxEl = document.getElementById("prx-list");
+        const cdEl = document.getElementById("prx-cd-status");
+        if(cntEl) cntEl.innerText = `${d.count || 0} prox${Number(d.count||0)===1?"y":"ies"}`;
+        if(boxEl && document.activeElement !== boxEl) boxEl.value = d.proxies || "";
+        if(cdEl && d.status){
+            if(Number(d.count||0) > 0){
+                cdEl.style.color = "#6ee7b7";
+                cdEl.innerText = `Proxy Rotation Active (${d.count})`;
+            } else if(d.status.cooling_down){
+                cdEl.style.color = "#fca5a5";
+                cdEl.innerText = `Direct-IP 429 Cooldown (${d.status.remaining}s)`;
+            } else {
+                cdEl.style.color = "#b8b8b8";
+                cdEl.innerText = "Direct-IP Sequential";
+            }
+        }
+    }catch(e){}
+}
+
+async function saveProxies(){
+    const box = document.getElementById("prx-list");
+    const msg = document.getElementById("prx-msg");
+    msg.className = "msg";
+    try{
+        const r = await fetch("/api/admin/proxies", {
+            method:"POST",
+            headers:{"Content-Type":"application/json"},
+            body: JSON.stringify({proxies: box ? box.value : ""})
+        });
+        const d = await r.json();
+        if(d.ok){
+            msg.className = "msg ok";
+            msg.innerText = `✅ Saved ${d.count} valid proxy(s)!`;
+            toast(`Saved ${d.count} proxies`, "success");
+            loadProxies();
+        } else {
+            msg.className = "msg err";
+            msg.innerText = "❌ " + (d.error || "Failed");
+        }
+    }catch(e){ toast("Network error", "error"); }
+}
+
+async function clearProxies(){
+    if(!(await adminConfirm("Clear Proxies", "Remove all configured proxies and fall back to Direct-IP?"))) return;
+    const box = document.getElementById("prx-list");
+    if(box) box.value = "";
+    await saveProxies();
+}
+
 async function submitPw(e){
     e.preventDefault();
     const pw = document.getElementById("pw").value;
@@ -564,7 +644,7 @@ function showAdminContent(){
 }
 
 async function refreshAll(){
-    loadStats(); loadSquads(); loadLogs(); loadEngineSettings(); loadCoupons(); loadLicenses(); loadUsers(); loadNotices(); loadHistory();
+    loadStats(); loadSquads(); loadProxies(); loadLogs(); loadEngineSettings(); loadCoupons(); loadLicenses(); loadUsers(); loadNotices(); loadHistory();
     if(_isOwner) loadOwnerSignupCredits();
 }
 
@@ -708,15 +788,15 @@ async function loadEngineSettings(){
 async function saveEngineSettings(){
     const payload = {
         max_concurrent_matches: parseInt(document.getElementById("eng-conc").value || "0", 10),
-        match_idle_timeout: parseFloat(document.getElementById("eng-idle").value || "22"),
-        match_search_timeout: parseFloat(document.getElementById("eng-search").value || "45"),
+        match_idle_timeout: parseFloat(document.getElementById("eng-idle").value || "15"),
+        match_search_timeout: parseFloat(document.getElementById("eng-search").value || "28"),
         token_cache_ttl: parseInt(document.getElementById("eng-ttl").value || "21600", 10),
     };
     const msg = document.getElementById("eng-msg");
     try{
         const r = await fetch("/api/admin/settings", {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify(payload)});
         const d = await r.json();
-        if(d.ok){ msg.className="msg ok"; msg.innerText="Settings applied live!"; toast("Engine settings updated", "success"); }
+        if(d.ok){ msg.className="msg ok"; msg.innerText="Settings saved & applied live!"; toast("Engine settings saved", "success"); }
         else { msg.className="msg err"; msg.innerText=d.error||"Failed"; }
     }catch(e){ toast("Network error", "error"); }
 }
