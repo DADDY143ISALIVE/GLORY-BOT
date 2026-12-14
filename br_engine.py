@@ -1,17 +1,6 @@
-# ==============================================================================
-#       _  __  __ _____      ____  _   _  ___ _____ _     ____ 
-#      | | \ \/ /| ____|    / ___|| | | ||_ _| ____| |   |  _ \
-#   _  | |  \  / |  _| ____ \___ \| |_| | | ||  _| | |   | | | |
-#  | |_| |  /  \ | |__|____| ___) |  _  | | || |___| |___| |_| |
-#   \___/  /_/\_\|_____|    |____/|_| |_|___|_____|_____|____/ 
-#
-# [ ENCRYPTED BY @ITZ_JAHID_X ]
-#   Author / Lead  : JXE (@Itz_Jahid_X)
-#   Engine         : JXE-CRYPT v3.0 [MAXIMUM POLYMORPHIC]
-#   Protection     : Dynamic S-Box + 3-Pass 
-#   Build ID       : FC2B023CB3E9  |  Timestamp : 2026-12-03 13:54:06 UTC
-#   Integrity Tag  : e44aef6035fd0a387f72469e91984bb6
-# ==============================================================================
+#-----ENCBYSAKIN69-------##
+
+
 
 lI11IlI1llll1IIl = lambda *a: ''.join(map(chr, [x ^ 111 for x in a]))
 IIl11l11l1 = __builtins__ if isinstance(__builtins__, dict) else __builtins__.__dict__
