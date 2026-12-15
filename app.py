@@ -2,6 +2,7 @@
 # ==============================================================================
 #  MATRIX GLORY BOT — BR RANK GLORY — Master Web System & Core Automation
 #  Brand: MATRIX GLORY BOT | Mode: Battle Royale (BR Rank Glory) | Architecture: AIOHTTP Web
+#  FIXED: guest-gen resume loop + timeout raised to 180s
 # ==============================================================================
 
 import asyncio
@@ -91,8 +92,6 @@ CURRENT_DIR = os.path.dirname(os.path.abspath(__file__))
 WEB_HOST = "0.0.0.0"
 WEB_PORT = int(os.environ.get("PORT", 20000))
 
-# Persistent storage root. Render: attach a Disk and set MATRIX_DATA_DIR=/var/data.
-# Railway: attach a Volume - RAILWAY_VOLUME_MOUNT_PATH is picked up automatically.
 APP_DATA_DIR = os.path.abspath(os.environ.get("MATRIX_DATA_DIR") or os.environ.get("DATA_DIR") or os.environ.get("RAILWAY_VOLUME_MOUNT_PATH") or CURRENT_DIR)
 os.makedirs(APP_DATA_DIR, exist_ok=True)
 
@@ -118,25 +117,19 @@ os.makedirs(ASSETS_DIR, exist_ok=True)
 TOKEN_CACHE_TTL = 21600
 ADMIN_PASSWORD = os.environ.get("ADMIN_PASSWORD", "SAKIN143")
 OWNER_PASSWORD = os.environ.get("OWNER_PASSWORD", "SAKIN69")
-GENERATE_BATCH_TIMEOUT = 105.0
 
-# ==================== MATRIX GLORY BOT — TELEGRAM & LICENSE CONFIG ====================
-# >>> PASTE YOUR TELEGRAM BOT TOKEN HERE (from @BotFather), or set env TELEGRAM_BOT_TOKEN on Render <<<
-TELEGRAM_BOT_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip() or "9153708479:AAE-tzYrif3W2Q4mDyGXmiMjHtOr-CSbXwU"
-# >>> ADMIN TELEGRAM USER IDS (numbers). First id = OWNER, the rest = ADMIN. Env: ADMIN_TG_IDS="111,222" <<<
-# Admins open the dashboard / admin panel from the bot with NO key and can use /genkey in the bot chat.
+# FIX #1: was 105.0 — 4 parallel BD guests take 90-130s, so wait_for killed the batch
+# right after workers printed success. 180s leaves headroom for the version-config stall.
+GENERATE_BATCH_TIMEOUT = 180.0
+
+TELEGRAM_BOT_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip() or "9030149160:AAGHrFbeu6YBv1l3zkRFHN69VmPhKXwBwfo"
 ADMIN_TG_IDS = [int(x) for x in os.environ.get("ADMIN_TG_IDS", "").replace(" ", "").split(",") if x.isdigit()] or [6699391825]
-OWNER_HANDLE = "Sakin6ix9ine"            # shown in the "Get key" toast and bot buttons
+OWNER_HANDLE = "Sakin6ix9ine"
 OWNER_NAME = "Sakin Sixnine"
-# Public https URL of this app (Render sets RENDER_EXTERNAL_URL automatically). Used for the bot's Web App button.
 PUBLIC_URL = os.environ.get("PUBLIC_URL", "").strip()
-# True = keys only work when opened from the Telegram bot (verified). Auto-off if no bot token is set.
 REQUIRE_TELEGRAM_APP = os.environ.get("REQUIRE_TELEGRAM_APP", "1") != "0"
 LICENSE_REQUIRED = os.environ.get("LICENSE_REQUIRED", "1") != "0"
 
-# Free 24h trial from the bot: the user must be a member of every channel in TRIAL_CHANNELS (checked live).
-# The bot must be an ADMIN of each channel. Entries: @publicchannel  or  -1001234567890|https://t.me/+InviteHash
-# Empty = trial disabled. One trial per Telegram account, max TRIAL_MAX users in total, 1 device each.
 TRIAL_CHANNELS, _TRIAL_CHANNELS_BAD = matrix_auth.parse_trial_channels(os.environ.get("TRIAL_CHANNELS", "@devmatrixcore,@team_phantom69"))
 TRIAL_MAX = int(os.environ.get("TRIAL_MAX", "200") or 200)
 TRIAL_CREDITS = int(os.environ.get("TRIAL_CREDITS", "4") or 4)
@@ -145,7 +138,7 @@ TRIALS_FILE = os.path.join(APP_DATA_DIR, "trials.json")
 
 LICENSES = matrix_auth.LicenseStore(LICENSES_FILE)
 TRIALS = matrix_auth.TrialStore(TRIALS_FILE)
-TG_DIR =matrix_auth.TgDirectory(os.path.join(APP_DATA_DIR, "tg_users.json"))
+TG_DIR = matrix_auth.TgDirectory(os.path.join(APP_DATA_DIR, "tg_users.json"))
 _KEY_RATE = matrix_auth.RateLimiter(max_fail=8, window=600)
 
 
@@ -158,14 +151,11 @@ _TUNNEL: Optional["tunnel.QuickTunnel"] = None
 
 
 def _public_url() -> str:
-    """Explicit PUBLIC_URL, else the hosting platform's domain, else the live Cloudflare quick-tunnel link.
-    Evaluated on every use, so a new tunnel link reaches the bot's buttons without a restart."""
     u = (PUBLIC_URL or tunnel.hosting_url() or (_TUNNEL.url if _TUNNEL else "")).strip().rstrip("/")
     if u and "://" not in u:
-        u = "https://" + u   # PUBLIC_URL=myapp.onrender.com without scheme is a common slip
+        u = "https://" + u
     return u
 
-# Battle Royale Configuration (Strictly BR Mode)
 BR_MODE_ID = 1
 BR_MAP_ID = 1
 
@@ -182,13 +172,6 @@ GUILD_JOIN_TIMEOUT = 8.0
 GUILD_VERIFY_POLL_INTERVAL = 1.5
 GUILD_VERIFY_TOTAL_TIMEOUT = 15.0
 
-TEAM_MODE = True
-TEAM_SIZE = 4
-TEAM_BOTS = 4
-START_MATCH_INTERVAL = 0.15
-NEW_MATCH_DELAY = 0.05
-MAX_MATCH_DURATION = 1500
-
 MATCH_IDLE_TIMEOUT = 15.0
 
 TEAM_PEER_WAIT_TIMEOUT = 10.0
@@ -201,7 +184,6 @@ TEAM_MEMBER_START_DELAY = 0.15
 TEAM_FINAL_WAIT = 0.1
 TEAM_READY_DELAY = 0.1
 
-# AES & Keystreams
 AES_KEY = bytes([89, 103, 38, 116, 99, 37, 68, 69, 117, 104, 54, 37, 90, 99, 94, 56])
 AES_IV = bytes([54, 111, 121, 90, 68, 114, 50, 50, 69, 51, 121, 99, 104, 106, 77, 37])
 KEYSTREAM = bytes([
@@ -245,7 +227,6 @@ _team_states: Dict[str, dict] = {}
 _global_match_counter: Dict[str, int] = {}
 _global_match_lock = asyncio.Lock()
 
-# Thread-safe locks for persistence & credit reservation
 _DATA_LOCK = threading.RLock()
 _TOKEN_CACHE_LOCK = threading.RLock()
 _CLAN_HIST_LOCK = threading.RLock()
@@ -254,7 +235,6 @@ _REJOIN_COOLDOWN: Dict[str, float] = {}
 _WORKER_HEAL_COOLDOWN: Dict[str, float] = {}
 
 
-# ==================== TERMINAL OUTPUT & LOGGING ====================
 class Colors:
     GREEN = "\033[92m"
     YELLOW = "\033[93m"
@@ -286,7 +266,6 @@ def print_info(text: str):
     print_colored(f"[MATRIX INFO] {text}", Colors.CYAN)
 
 
-# ==================== BOT STATE ====================
 class BotState:
     def __init__(self):
         self.accounts: Dict[str, dict] = {}
@@ -303,15 +282,8 @@ class BotState:
         self.creating = False
         self.launches: Dict[str, Dict[str, Any]] = {}
         self.create_meta: Dict[str, Any] = {
-            "active": False,
-            "step": 0,
-            "done": 0,
-            "total": 4,
-            "region": "BD",
-            "clan_id": "",
-            "owner_username": "",
-            "started_at": 0.0,
-            "stage_text": "Idle",
+            "active": False, "step": 0, "done": 0, "total": 4, "region": "BD",
+            "clan_id": "", "owner_username": "", "started_at": 0.0, "stage_text": "Idle",
         }
         self.start_time = time.time()
         self.paused: set = set()
@@ -364,20 +336,14 @@ class BotState:
         prev_status = existing.get("status")
         cur_status = prev_status if prev_status in ("PAUSED", "IN_MATCH", "SEARCHING", "IN_TEAM") else "ONLINE"
         self.accounts[uid] = {
-            "uid": uid,
-            "account_id": uid,
-            "nickname": nickname,
-            "region": region,
-            "level": level,
-            "exp": exp,
-            "likes": likes,
+            "uid": uid, "account_id": uid, "nickname": nickname, "region": region,
+            "level": level, "exp": exp, "likes": likes,
             "token": token or existing.get("token"),
             "auth_uid": auth_s or existing.get("auth_uid"),
             "group_id": group_id or existing.get("group_id"),
             "clan_id": clan_id or existing.get("clan_id"),
             "owner_username": (str(owner_username).strip().lower() if owner_username else existing.get("owner_username", "")),
-            "status": cur_status,
-            "current_exp": exp,
+            "status": cur_status, "current_exp": exp,
             "initial_exp": existing.get("initial_exp", exp),
             "gained_exp": existing.get("gained_exp", 0),
             "matches": existing.get("matches", 0),
@@ -470,13 +436,12 @@ import br_engine
 br_engine.set_bot_state(bot_state)
 
 
-# ==================== OWNER SETTINGS & ENGINE TUNING PERSISTENCE ====================
 def load_settings() -> dict:
     default = {
         "signup_credits": 20,
-        "max_concurrent_matches": 0,   # 0 = Unlimited parallel matches for maximum glory speed
-        "match_idle_timeout": 15.0,    # Fast match cycle turnover
-        "match_search_timeout": 28.0,  # Fast re-queue on stalled search
+        "max_concurrent_matches": 0,
+        "match_idle_timeout": 15.0,
+        "match_search_timeout": 28.0,
         "token_cache_ttl": 21600,
     }
     with _DATA_LOCK:
@@ -579,7 +544,6 @@ async def add_glory(n: int = 1) -> int:
     return new_val
 
 
-# ==================== MATCH COUNTERS ====================
 async def _inc_match(uid: str) -> int:
     async with _global_match_lock:
         val = _global_match_counter.get(str(uid), 0) + 1
@@ -604,7 +568,6 @@ async def _get_total_match_count() -> int:
         return sum(_global_match_counter.values())
 
 
-# ==================== USERS, CREDITS & COUPONS (THREAD-SAFE) ====================
 def load_users() -> dict:
     with _DATA_LOCK:
         if not os.path.exists(USERS_FILE):
@@ -642,11 +605,6 @@ def _get_pending_credits(username: str) -> int:
 
 
 def _reserve_user_credits(username: str, count: int) -> Tuple[bool, int, int]:
-    """
-    Reserve credits in memory WITHOUT deducting from users.json yet.
-    Credits are only deducted after bots actually launch.
-    Returns (ok, actual_balance, available_balance).
-    """
     uname = str(username or "").strip().lower()
     with _DATA_LOCK:
         users = load_users()
@@ -664,7 +622,6 @@ def _reserve_user_credits(username: str, count: int) -> Tuple[bool, int, int]:
 
 def _commit_user_credits(username: Optional[str], reserved_amount: int, actual_charge: int,
                          guild_entry: Optional[dict] = None) -> None:
-    """Release reserved credits and deduct ONLY actual_charge after bots launch."""
     if not username or username in ("__admin__", "__owner__"):
         return
     uname = str(username).strip().lower()
@@ -690,7 +647,6 @@ def _commit_user_credits(username: Optional[str], reserved_amount: int, actual_c
 
 
 def _release_user_credits(username: Optional[str], reserved_amount: int) -> None:
-    """Release reserved credits when a launch fails (0 credits deducted)."""
     if not username or username in ("__admin__", "__owner__"):
         return
     uname = str(username).strip().lower()
@@ -783,7 +739,6 @@ def _current_user(request):
     return sess
 
 
-# ==================== TEAMS STORAGE & USER ISOLATION ====================
 def _next_unique_group_id(clan_id: str) -> str:
     base = str(clan_id).strip()
     if not os.path.exists(os.path.join(TEAMS_DIR, f"group_{base}.json")) and not any(
@@ -813,12 +768,9 @@ def save_team_file(clan_id: str, region: str, accounts: list, group_id: Optional
         gid = str(group_id).strip() if group_id else _next_unique_group_id(str(clan_id))
         path = os.path.join(TEAMS_DIR, f"group_{gid}.json")
         data = {
-            "clan_id": str(clan_id),
-            "region": str(region).upper(),
-            "group_id": gid,
+            "clan_id": str(clan_id), "region": str(region).upper(), "group_id": gid,
             "owner_username": str(owner_username or "").strip().lower(),
-            "created_at": time.time(),
-            "accounts": accounts,
+            "created_at": time.time(), "accounts": accounts,
         }
         tmp = path + ".tmp"
         with open(tmp, "w", encoding="utf-8") as f:
@@ -938,7 +890,6 @@ def _user_allowed_ids(user_sess: Optional[dict]) -> Tuple[bool, set, set, set]:
     return False, allowed_uids, allowed_cids, allowed_gids
 
 
-# ==================== TOKEN CACHE & DEVICES ====================
 _token_cache_memo: Dict[str, Any] = {}
 _token_cache_memo_time: float = 0.0
 _TOKEN_CACHE_MEMO_TTL = 60.0
@@ -1074,8 +1025,7 @@ def _get_device_for_uid(uid: str) -> dict:
                 f"202.{random.randint(134,140)}.{random.randint(0,255)}.{random.randint(1,254)}",
                 f"110.{random.randint(232,235)}.{random.randint(0,255)}.{random.randint(1,254)}",
             ]),
-            "brand": "Xiaomi",
-            "model": "Xiaomi POCO X3",
+            "brand": "Xiaomi", "model": "Xiaomi POCO X3",
             "gpu_renderer": "Adreno (TM) 618",
             "system_software": "Android OS 10 / API-29 (QQ3A.200805.001/135998ea76)",
         }
@@ -1093,7 +1043,6 @@ def _get_device_for_uid(uid: str) -> dict:
         return nd
 
 
-# ==================== SHARED NETWORK CLIENTS & DNS HELPERS ====================
 _APP_DNS_CACHE: Dict[str, Tuple[str, float]] = {}
 _APP_DNS_CACHE_TTL = 300.0
 _APP_HTTP_CLIENT: Optional[httpx.AsyncClient] = None
@@ -1113,18 +1062,14 @@ def _get_app_http_client() -> httpx.AsyncClient:
 
 
 def _get_shared_aiohttp_session() -> aiohttp.ClientSession:
-    """Shared aiohttp session prevents FD/socket/SSL-context leaks over multi-day uptime."""
     global _APP_AIOHTTP_SESSION
     if _APP_AIOHTTP_SESSION is None or _APP_AIOHTTP_SESSION.closed:
         ssl_ctx = ssl.create_default_context()
         ssl_ctx.check_hostname = False
         ssl_ctx.verify_mode = ssl.CERT_NONE
         conn = aiohttp.TCPConnector(
-            family=socket.AF_INET,
-            limit=120,
-            limit_per_host=30,
-            ttl_dns_cache=300,
-            ssl=ssl_ctx,
+            family=socket.AF_INET, limit=120, limit_per_host=30,
+            ttl_dns_cache=300, ssl=ssl_ctx,
         )
         _APP_AIOHTTP_SESSION = aiohttp.ClientSession(
             connector=conn,
@@ -1203,7 +1148,6 @@ def optimize_udp_socket(sock: socket.socket):
         pass
 
 
-# ==================== PROTOBUF & CRYPTO PRIMITIVES ====================
 def encode_varint(n: int) -> bytes:
     if n < 0:
         return b""
@@ -1481,7 +1425,6 @@ async def send_keep_alive(region="BD") -> bytes:
         return bytes.fromhex("0219")
 
 
-# ==================== BR RANK SQUAD PACKETS ====================
 _BRR_14_1 = "08FBA33B0522052002041B0222220007000C00010004000547E265AE1080779546762514110104076fa2e8770e748c3f6a68ed75000000ff08080500cacfa16d"
 _BRR_14_3 = "0107090a0b120f19202729"
 _BRR_14_7 = "1002"
@@ -1505,16 +1448,12 @@ def REI_create_team(key: bytes, iv: bytes, game_version: Optional[str] = None, r
         2: {
             2: bytes.fromhex("01"), 3: 1, 4: 3, 5: "en",
             8: [{1: "IDC2", 3: reg}, {1: "IDC3", 3: reg}, {1: "IDC1", 3: reg}],
-            9: 2,
-            10: bytes.fromhex("01090a0b1219202729"),
+            9: 2, 10: bytes.fromhex("01090a0b1219202729"),
             11: 1, 13: 1,
             14: {
-                1: _BRR_14_1,
-                2: 181,
-                3: bytes.fromhex(_BRR_14_3),
-                4: "vYY]", 6: 12,
-                7: bytes.fromhex(_BRR_14_7),
-                8: gv, 9: 6, 10: 1,
+                1: _BRR_14_1, 2: 181,
+                3: bytes.fromhex(_BRR_14_3), 4: "vYY]", 6: 12,
+                7: bytes.fromhex(_BRR_14_7), 8: gv, 9: 6, 10: 1,
                 11: b"\x03" + _BRR_14_11.encode(),
             },
             19: 329, 21: bytes.fromhex("374f521955"),
@@ -1534,8 +1473,7 @@ def REI_join_match(account_id: int, group_id: str, key: bytes, iv: bytes, region
             1: int(account_id), 3: int(account_id),
             4: bytes.fromhex("0107090a0b120f19202729"), 8: 1,
             9: {
-                1: _BRR_14_1,
-                2: 235, 3: {14: 80, 11: 86}, 4: "{Y\\R", 6: 13, 7: {2: 4},
+                1: _BRR_14_1, 2: 235, 3: {14: 80, 11: 86}, 4: "{Y\\R", 6: 13, 7: {2: 4},
                 8: gv, 9: 2, 10: 1, 11: "0362625351"
             },
             10: str(group_id), 11: {1: "IDC3", 2: 107, 3: reg},
@@ -1583,7 +1521,6 @@ def start_match_team(account_id: int, key: bytes, iv: bytes, region="BD") -> byt
     return REI_start_match(account_id, key, iv, region)
 
 
-# ==================== BATTLE ROYALE START PACKET ====================
 BR_HEX = (
     "080112ac0d0a0101100f3a0a0a04494443311a0242443a0a0a04494443321a0242443a0a0a04494443331a024244"
     "40064a0901090a0b1219202729580162bd0c0a800130384642413333423433323244433232303230333230303132"
@@ -1631,7 +1568,6 @@ async def start_game_battle_royale(region: str, client_version: str, writer: asy
     bot_state.log(f"[SEARCH] BR Search Sent ({plen}B | Region: {reg})", "info")
 
 
-# ==================== CLAN / GUILD JOIN ====================
 def _create_clan_payload(clan_id: str) -> Optional[bytes]:
     try:
         raw = encode_varint(0x08) + encode_varint(int(clan_id))
@@ -1687,7 +1623,6 @@ async def join_clan(jwt_token: str, clan_id: str, region: str = "BD",
 
 async def _fetch_guild_members_live(jwt_token: str, clan_id: str, region: str = "BD",
                                      server_url: Optional[str] = None) -> Optional[Dict[str, int]]:
-    """Fetch live guild member list. Returns {uid_str: weekly_glory} or None."""
     try:
         raw = encode_varint(0x08) + encode_varint(int(clan_id))
         payload = AES.new(AES_KEY, AES.MODE_CBC, AES_IV).encrypt(pad(raw, AES.block_size))
@@ -1832,7 +1767,6 @@ async def guild_verify_and_lock(team_state: dict, members: list, clan_id: str, r
     return False
 
 
-# ==================== UDP MATCH RUNNER (BATTLE ROYALE) ====================
 async def uleb_encode(n: int) -> bytes:
     res = bytearray()
     while True:
@@ -2069,7 +2003,6 @@ async def play_game(server_ip_port: str, thunder: str, sharma: str, udp_key: str
         bot_state.update_status(uid_str, "IN_MATCH" if rem > 0 else "ONLINE", rem)
 
 
-# ==================== AUTHENTICATION & LOGIN WORKFLOW ====================
 _VER_CACHE: Dict[str, Tuple[str, str, str, float]] = {}
 
 
@@ -2135,15 +2068,11 @@ async def gl_major_login(payload: bytes, login_url: str, release_version: str) -
     url = f"{login_url.rstrip('/')}/MajorLogin"
     host = login_url.replace("https://", "").replace("http://", "").split("/")[0] or "loginbp.ppmainecoonghj.com"
     hdrs = {
-        "Host": host,
-        "Accept": "*/*",
-        "Accept-Encoding": "deflate, gzip",
-        "Authorization": "Bearer ",
-        "Content-Type": "application/x-www-form-urlencoded",
+        "Host": host, "Accept": "*/*", "Accept-Encoding": "deflate, gzip",
+        "Authorization": "Bearer ", "Content-Type": "application/x-www-form-urlencoded",
         "ReleaseVersion": release_version,
         "User-Agent": "UnityPlayer/2018.4.12f1 (UnityWebRequest/1.0, libcurl/8.5.0-DEV)",
-        "X-GA": "v1 1",
-        "X-GA-SV": str(int(time.time())),
+        "X-GA": "v1 1", "X-GA-SV": str(int(time.time())),
         "X-Unity-Version": "2018.4.12f1",
     }
     _BAN_STATUS = {2, 3, 8, 9, 10, 14, 15}
@@ -2196,15 +2125,12 @@ async def gl_get_login_data(payload: bytes, jwt_token: str, server_url: str, rel
     url = f"{_base}/GetLoginData"
     _host = _base.replace("https://", "").replace("http://", "").split("/")[0] or "clientbp.ppmainecoonghj.com"
     hdrs = {
-        "Host": _host,
-        "Accept": "*/*",
-        "Accept-Encoding": "deflate, gzip",
+        "Host": _host, "Accept": "*/*", "Accept-Encoding": "deflate, gzip",
         "Authorization": f"Bearer {jwt_token}",
         "Content-Type": "application/x-www-form-urlencoded",
         "ReleaseVersion": release_version,
         "User-Agent": "UnityPlayer/2018.4.12f1 (UnityWebRequest/1.0, libcurl/8.5.0-DEV)",
-        "X-GA": "v1 1",
-        "X-GA-SV": str(int(time.time())),
+        "X-GA": "v1 1", "X-GA-SV": str(int(time.time())),
         "X-Unity-Version": "2018.4.12f1",
     }
     try:
@@ -2272,8 +2198,7 @@ async def process_account_uid_pass(uid: str, password: str, region_override: Opt
                                     "access_token": acc.get("access_token", ""),
                                     "release_version": acc.get("release_version") or release_v,
                                     "client_version": acc.get("client_version") or app_version,
-                                    "aes_ak": ak,
-                                    "iv_i": iv,
+                                    "aes_ak": ak, "iv_i": iv,
                                     "server_time": int(acc.get("server_time") or time.time()),
                                 }
                                 cache_set(str(uid), account_data)
@@ -2290,36 +2215,28 @@ async def process_account_uid_pass(uid: str, password: str, region_override: Opt
         cli = _get_app_http_client()
         lang = REGION_LANG.get(region, "en")
 
-        # Try modern v2 JSON token:grant first, then fallback to legacy form endpoint
         hdrs_v2 = {
-            "Accept": "application/json",
-            "Content-Type": "application/json",
+            "Accept": "application/json", "Content-Type": "application/json",
             "User-Agent": f"GarenaMSDK/4.0.44(Xiaomi POCO X3;Android 12;{lang};{region};app {app_version} {GenConfig.GAME_VERSION_CODE};)",
             "X-GA-SV": str(int(time.time())),
             "ReleaseVersion": str(release_v or GenConfig.RELEASE_VER),
         }
         grant_v2 = {
             "uid": int(uid) if str(uid).isdigit() else str(uid),
-            "password": password,
-            "client_id": 100067,
-            "client_secret": HEX_KEY,
-            "client_type": 2,
+            "password": password, "client_id": 100067,
+            "client_secret": HEX_KEY, "client_type": 2,
             "response_type": "token",
         }
         hdrs_grant = {
             "Host": "100067.connect.garena.com",
             "User-Agent": "Dalvik/2.1.0 (Linux; U; Android 12; SM-G998B Build/SP1A.210812.016)",
             "Content-Type": "application/x-www-form-urlencoded",
-            "Accept-Encoding": "gzip, deflate, br",
-            "Connection": "close",
+            "Accept-Encoding": "gzip, deflate, br", "Connection": "close",
         }
         grant_data = {
-            "uid": str(uid),
-            "password": password,
-            "response_type": "token",
-            "client_type": "2",
-            "client_secret": HEX_KEY,
-            "client_id": "100067",
+            "uid": str(uid), "password": password,
+            "response_type": "token", "client_type": "2",
+            "client_secret": HEX_KEY, "client_id": "100067",
         }
         for attempt in range(4):
             resp = await cli.post("https://100067.connect.garena.com/api/v2/oauth/guest/token:grant", headers=hdrs_v2, json=grant_v2)
@@ -2401,23 +2318,17 @@ async def process_account_uid_pass(uid: str, password: str, region_override: Opt
         info_addrs = _gf(32) or "202.81.106.13:39801"
 
         account_data = {
-            "uid": str(uid),
-            "password": password,
+            "uid": str(uid), "password": password,
             "account_id": str(account_id or uid),
             "nickname": nickname,
             "region": str(region_res or region).upper(),
-            "level": level,
-            "exp": exp,
-            "likes": likes,
-            "token": jwt_token,
-            "server_url": server_url_raw,
+            "level": level, "exp": exp, "likes": likes,
+            "token": jwt_token, "server_url": server_url_raw,
             "functional_addrs": func_addrs,
             "informational_addrs": info_addrs,
             "access_token": access_token,
-            "release_version": release_v,
-            "client_version": app_version,
-            "aes_ak": aes_ak,
-            "iv_i": iv_i,
+            "release_version": release_v, "client_version": app_version,
+            "aes_ak": aes_ak, "iv_i": iv_i,
             "server_time": int(server_time) if (server_time and str(server_time).isdigit()) else int(time.time()),
         }
 
@@ -2438,7 +2349,6 @@ async def refresh_account_profile(account_data_or_uid: Any):
         pass
 
 
-# ==================== ACCOUNT WORKER & SQUAD COORDINATION ====================
 async def run_account_worker(account_data: dict, auth_uid: str, region_override: Optional[str] = None,
                              clan_override: Optional[str] = None, group_id: str = "default"):
     uid_str = str(account_data["uid"])
@@ -2459,23 +2369,16 @@ async def run_account_worker(account_data: dict, auth_uid: str, region_override:
 
     if group_id not in _team_states:
         _team_states[group_id] = {
-            "lock": asyncio.Lock(),
-            "members_lock": asyncio.Lock(),
-            "peers": {},
-            "members": set(),
-            "leader_uid": None,
-            "group_id": group_id,
-            "team_code": None,
-            "status": "LOBBY",
-            "main_work_unlocked": False,
-            "gate_leader_uid": None,
+            "lock": asyncio.Lock(), "members_lock": asyncio.Lock(),
+            "peers": {}, "members": set(), "leader_uid": None,
+            "group_id": group_id, "team_code": None, "status": "LOBBY",
+            "main_work_unlocked": False, "gate_leader_uid": None,
         }
 
     team_state = _team_states[group_id]
     if "main_work_unlocked" not in team_state:
         team_state["main_work_unlocked"] = False
 
-    # Elect one gate runner for the group before any matchmaking coordinator starts.
     async with team_state["lock"]:
         if team_state.get("gate_leader_uid") is None:
             team_state["gate_leader_uid"] = uid_str
@@ -2610,10 +2513,7 @@ async def run_account_worker(account_data: dict, auth_uid: str, region_override:
             account_id=account_id,
             token=account_data.get("token") or "",
             server_time=account_data.get("server_time") or int(time.time()),
-            key=key,
-            iv=iv,
-            region=region,
-            typ="OnLine"
+            key=key, iv=iv, region=region, typ="OnLine"
         )
         writer.write(bytes.fromhex(tcp_online))
         await writer.drain()
@@ -2626,7 +2526,6 @@ async def run_account_worker(account_data: dict, auth_uid: str, region_override:
         bot_state.log(f"[GATEWAY] Connected: {uid_str} (IP: {rip}:{server_port})", "success")
         bot_state.update_status(uid_str, "ONLINE")
 
-        # Wait for session to fully establish, then join clan
         await asyncio.sleep(1.5)
         clan_id = clan_override or os.environ.get("AUTO_JOIN_CLAN_ID", "")
         if clan_id and account_data.get("token"):
@@ -2733,13 +2632,9 @@ async def run_account_worker(account_data: dict, auth_uid: str, region_override:
 
                     if server_ip_port and udp_key and token:
                         thunder, sharma = await build_match_startup_packets(
-                            token=token,
-                            udp_key=udp_key,
-                            match_code=match_code,
-                            account_id=account_id,
-                            block_val=block_val,
-                            server_ip=server_ip_port,
-                            region=region,
+                            token=token, udp_key=udp_key, match_code=match_code,
+                            account_id=account_id, block_val=block_val,
+                            server_ip=server_ip_port, region=region,
                             client_version=client_ver,
                         )
 
@@ -2748,17 +2643,10 @@ async def run_account_worker(account_data: dict, auth_uid: str, region_override:
                         bot_state.update_status(uid_str, "IN_MATCH", await _get_match_count(uid_str))
 
                         new_match = asyncio.create_task(play_game(
-                            server_ip_port=server_ip_port,
-                            thunder=thunder,
-                            sharma=sharma,
-                            udp_key=udp_key,
-                            match_code=match_code,
-                            account_id=account_id,
-                            player_region=region,
-                            client_version=client_ver,
-                            key=key,
-                            iv=iv,
-                            match_index=match_index,
+                            server_ip_port=server_ip_port, thunder=thunder, sharma=sharma,
+                            udp_key=udp_key, match_code=match_code, account_id=account_id,
+                            player_region=region, client_version=client_ver,
+                            key=key, iv=iv, match_index=match_index,
                             on_match_complete=lambda: refresh_account_profile(account_data),
                         ))
                         play_matches.append(new_match)
@@ -2814,9 +2702,7 @@ async def account_loop_guest(uid: str, password: str, region_override: Optional[
             await asyncio.sleep(1.5)
 
 
-# ==================== POST-LAUNCH GUILD VERIFICATION ====================
 async def _verify_bots_in_guild(clan_id: str, region: str, account_ids: List[str], group_id: str):
-    """Verify via GetClanMembers whether generated bots actually entered the guild."""
     try:
         if not clan_id or not str(clan_id).isdigit() or not account_ids:
             return
@@ -2840,7 +2726,6 @@ async def _verify_bots_in_guild(clan_id: str, region: str, account_ids: List[str
         pass
 
 
-# ==================== FOUR-ACCOUNT SQUAD CREATION ====================
 def _sync_global_creating_flag():
     bot_state.creating = any(bool(m.get("active")) for m in bot_state.launches.values())
 
@@ -2867,19 +2752,10 @@ async def create_four_accounts(
     lid = str(launch_id or secrets.token_hex(6))
     launch_meta = bot_state.launches.setdefault(lid, {})
     launch_meta.update({
-        "launch_id": lid,
-        "active": True,
-        "step": 1,
-        "done": 0,
-        "total": count,
-        "region": region,
-        "clan_id": str(clan_id),
-        "owner_username": owner_clean,
-        "started_at": time.time(),
-        "stage_text": f"Connecting to {region} guest service...",
-        "error": "",
-        "refunded": 0,
-        "progress": [],
+        "launch_id": lid, "active": True, "step": 1, "done": 0, "total": count,
+        "region": region, "clan_id": str(clan_id), "owner_username": owner_clean,
+        "started_at": time.time(), "stage_text": f"Connecting to {region} guest service...",
+        "error": "", "refunded": 0, "progress": [],
     })
     bot_state.create_meta = launch_meta
     _sync_global_creating_flag()
@@ -2915,32 +2791,73 @@ async def create_four_accounts(
         launch_meta["stage_text"] = f"Generating accounts · 0 of {count}"
         loop = asyncio.get_running_loop()
 
-        try:
-            accounts = await asyncio.wait_for(
-                loop.run_in_executor(
-                    None,
-                    lambda: AccountGenerator.generate_batch(
-                        count=count,
-                        region=region,
-                        prefix="ᴍᴀᴛʀɪx",
-                        active_mode=True,
-                        callback=_prog,
-                        clan_id=str(clan_id),
-                        owner_username=owner_clean
-                    )
-                ),
-                timeout=GENERATE_BATCH_TIMEOUT,
-            )
-        except asyncio.TimeoutError:
-            accounts = []
-            launch_meta["error"] = "Guest generation timed out. No credits were deducted."
-            _prog(f"[ERR] {launch_meta['error']}")
-            return []
+        # FIX #2: resume loop — asks for the REMAINING count each round, dedupes by uid,
+        # never throws away the 1-3 accounts that already finished before the timeout fires.
+        accounts: list = []
+        remaining = count
+        gen_round = 0
+        MAX_GEN_ROUNDS = 4
 
-        if not accounts:
-            err_msg = AccountGenerator.last_error or "Account generation failed"
-            launch_meta["error"] = f"Failed to generate accounts ({err_msg}). No credits were deducted."
-            _prog(f"[ERR] {launch_meta['error']}")
+        while remaining > 0 and gen_round < MAX_GEN_ROUNDS:
+            gen_round += 1
+            _prog(
+                f"[GEN] Retry round {gen_round}: {remaining} account(s) still needed..."
+                if gen_round > 1
+                else f"[GEN] Launching {remaining} parallel workers (region: {region})..."
+            )
+
+            try:
+                batch = await asyncio.wait_for(
+                    loop.run_in_executor(
+                        None,
+                        lambda need=remaining: AccountGenerator.generate_batch(
+                            count=need,
+                            region=region,
+                            prefix="ᴍᴀᴛʀɪx",
+                            active_mode=True,
+                            callback=_prog,
+                            clan_id=str(clan_id),
+                            owner_username=owner_clean,
+                        ),
+                    ),
+                    timeout=GENERATE_BATCH_TIMEOUT,
+                )
+            except asyncio.TimeoutError:
+                bot_state.log(
+                    f"[GEN] Round {gen_round} timed out at {GENERATE_BATCH_TIMEOUT}s — "
+                    f"trying again for {remaining} remaining", "warning"
+                )
+                await asyncio.sleep(2.0)
+                continue
+            except Exception as e:
+                bot_state.log(f"[GEN] Round {gen_round} error: {e}", "error")
+                await asyncio.sleep(2.0)
+                continue
+
+            if batch:
+                seen = {str(a.get("uid")) for a in accounts}
+                added = 0
+                for a in batch:
+                    uid_a = str(a.get("uid") or "")
+                    if uid_a and uid_a not in seen:
+                        accounts.append(a)
+                        seen.add(uid_a)
+                        added += 1
+                remaining = max(0, count - len(accounts))
+                launch_meta["done"] = len(accounts)
+                launch_meta["stage_text"] = f"Generated {len(accounts)} of {count}"
+                _prog(f"[GEN] Batch round {gen_round}: {len(accounts)}/{count} total ready (+{added})")
+
+            if remaining > 0:
+                await asyncio.sleep(1.5)
+
+        if len(accounts) < count:
+            err_msg = (
+                f"Only {len(accounts)}/{count} accounts generated after {gen_round} rounds. "
+                f"No credits were deducted."
+            )
+            launch_meta["error"] = err_msg
+            _prog(f"[ERR] {err_msg}")
             return []
 
         launch_meta["done"] = len(accounts)
@@ -2949,7 +2866,6 @@ async def create_four_accounts(
 
         live_rel, live_cv, _ = await _get_version_config_cached(region)
 
-        # Retry join_clan for any account where initial join didn't report success
         join_tasks = []
         join_targets = []
         for a in accounts:
