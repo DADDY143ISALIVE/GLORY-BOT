@@ -122,7 +122,7 @@ OWNER_PASSWORD = os.environ.get("OWNER_PASSWORD", "SAKIN69")
 # right after workers printed success. 180s leaves headroom for the version-config stall.
 GENERATE_BATCH_TIMEOUT = 180.0
 
-TELEGRAM_BOT_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip() or "9030149160:AAGHrFbeu6YBv1l3zkRFHN69VmPhKXwBwfo"
+TELEGRAM_BOT_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip() or "9153708479:AAHX3_Yz3a_PpMg7exY6SlJ2SC7dGNoQgD4"
 ADMIN_TG_IDS = [int(x) for x in os.environ.get("ADMIN_TG_IDS", "").replace(" ", "").split(",") if x.isdigit()] or [6699391825]
 OWNER_HANDLE = "Sakin6ix9ine"
 OWNER_NAME = "Sakin Sixnine"
