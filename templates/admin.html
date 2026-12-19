@@ -3,231 +3,304 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>𝗠𝗔𝗧𝗥𝗜𝗫 𝗚𝗟𝗢𝗥𝗬 𝗕𝗢𝗧 — Admin &amp; Owner Panel</title>
+<title>MATRIX GLORY BOT — Admin Panel</title>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800;900&family=JetBrains+Mono:wght@700&family=Orbitron:wght@700;900&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.7.2/css/all.min.css">
 <style>
-:root{--bg:#080908;--card:#141414;--line:rgba(255,255,255,.11);--line2:rgba(255,255,255,.16);--gold:#cacaca;--gold2:#fafafa;--violet:#989898;--pink:#cacaca;--green:#6ee7b7;--red:#fca5a5;--text:#fafafa;--dim:#bcbcbc;--muted:#8d8d8d}
+:root{--bg:#0a0a0a;--card:#141414;--line:#1e1e1e;--line2:#262626;--gold:#ffb84d;--gold2:#ff8c00;--violet:#a855f7;--pink:#ff2d95;--green:#22c55e;--red:#ef4444;--text:#f0f0f0;--dim:#888;--muted:#555}
 *{box-sizing:border-box;margin:0;padding:0;font-family:Inter,sans-serif}
-html{scroll-behavior:smooth;scroll-padding-top:92px}
-html,body{
-  min-height:100vh;
-  background:
-    radial-gradient(ellipse 68% 44% at 14% 4%, rgba(168,168,168,.12), transparent 55%),
-    radial-gradient(ellipse 56% 40% at 88% 12%, rgba(52,211,153,.09), transparent 55%),
-    linear-gradient(155deg, #070807 0%, #0d0e0b 52%, #080908 100%);
-  background-attachment:fixed;
-  color:var(--text);
-  padding-bottom:40px;
-}
-body::before{
-  content:"";position:fixed;inset:0;z-index:0;pointer-events:none;
-  background-image:linear-gradient(rgba(202,202,202,.025) 1px,transparent 1px),linear-gradient(90deg,rgba(202,202,202,.025) 1px,transparent 1px);
-  background-size:36px 36px;
-}
-.shell{position:relative;z-index:1;max-width:1220px;margin:0 auto;padding:26px 28px 64px}
+html,body{min-height:100vh;background:var(--bg);color:var(--text);padding-bottom:40px}
+body::before{content:"";position:fixed;inset:0;z-index:0;pointer-events:none;background:radial-gradient(ellipse 80% 60% at 50% 0%,rgba(168,85,247,.10),transparent 55%),radial-gradient(ellipse 70% 50% at 80% 100%,rgba(255,45,149,.06),transparent 55%)}
+.shell{position:relative;z-index:1;max-width:1180px;margin:0 auto;padding:24px 22px 56px}
 
-#login-screen{position:fixed;inset:0;z-index:5000;display:flex;align-items:center;justify-content:center;padding:20px;background:radial-gradient(ellipse at 50% 42%,rgba(80,80,80,.28),transparent 46%),rgba(10,11,8,.96);backdrop-filter:blur(20px)}
-.login-screen-inner{width:100%;max-width:430px}
-.login-card{width:100%;padding:34px 32px 30px;border-radius:24px;position:relative;overflow:hidden;animation:adminRise .55s cubic-bezier(.2,.8,.2,1) both}
-.login-card:before{content:"";position:absolute;inset:0 0 auto;height:2px;background:linear-gradient(90deg,transparent,#505050,#cacaca,#fafafa,transparent);opacity:.9}
-.lg-head{display:flex;align-items:center;gap:12px;margin-bottom:26px}
-.lg-ic{width:54px;height:54px;border-radius:16px;background:#0c0d0a;border:1px solid rgba(250,250,250,.35);display:flex;align-items:center;justify-content:center;box-shadow:0 0 24px rgba(202,202,202,.18);overflow:hidden;flex:0 0 auto}
-.lg-title{font-family:Orbitron,sans-serif;font-size:16px;font-weight:900;letter-spacing:1.4px;color:#fafafa}
-.lg-sub{font-size:9px;color:#bcbcbc;letter-spacing:1.5px;text-transform:uppercase;font-weight:700;margin-top:3px}
+#login-screen{position:fixed;inset:0;z-index:5000;display:flex;align-items:center;justify-content:center;padding:20px;background:rgba(3,3,3,.96);backdrop-filter:blur(20px)}
+.login-card{width:100%;max-width:380px;padding:32px 28px;border-radius:16px;background:linear-gradient(180deg,#141414,#0b0b0b);border:1px solid #2a1a24;box-shadow:0 30px 80px rgba(0,0,0,.9)}
+.lg-head{display:flex;align-items:center;gap:12px;margin-bottom:22px}
+.lg-ic{width:48px;height:48px;border-radius:13px;background:linear-gradient(135deg,#ff2d95,#a855f7);display:flex;align-items:center;justify-content:center;font-size:22px;color:#fff;box-shadow:0 0 30px rgba(255,45,149,.4)}
+.lg-title{font-family:Orbitron,sans-serif;font-size:18px;font-weight:900;letter-spacing:2px;color:#fff}
+.lg-sub{font-size:10px;color:#888;letter-spacing:2px;text-transform:uppercase;font-weight:700;margin-top:3px}
 .lg-field{position:relative;margin-bottom:12px}
-.lg-field i{position:absolute;left:16px;top:50%;transform:translateY(-50%);color:#858b7f;font-size:14px}
-.lg-field input{width:100%;height:48px;padding:0 48px 0 44px;border-radius:12px;border:1px solid rgba(202,202,202,.22);background:rgba(16,16,16,.82);color:#fafafa;font-size:13px;outline:none;font-family:'JetBrains Mono',monospace;letter-spacing:1.1px}
-.lg-field input:focus{border-color:#cacaca;box-shadow:0 0 0 3px rgba(202,202,202,.12)}
-.password-toggle{position:absolute;right:9px;top:50%;transform:translateY(-50%);width:34px;height:34px;border:0;border-radius:9px;background:transparent;color:#bcbcbc;cursor:pointer}
-.password-toggle:hover{background:rgba(202,202,202,.1);color:#fafafa}
-.lg-btn{width:100%;height:48px;border:0;border-radius:12px;cursor:pointer;font-size:11px;font-weight:900;letter-spacing:1.5px;text-transform:uppercase;color:#141414;background:linear-gradient(135deg,rgba(250,250,250,.9),rgba(202,202,202,.72));box-shadow:0 9px 26px rgba(202,202,202,.17);transition:.2s}
-.lg-btn:hover:not(:disabled){transform:translateY(-2px);box-shadow:0 14px 34px rgba(152,152,152,.3)}
-.lg-btn:disabled{opacity:.65;cursor:wait}
-.lg-err{min-height:16px;text-align:center;margin-top:10px;color:#e2aaa0;font-size:12px;font-weight:700}
-.login-note{display:flex;align-items:center;gap:8px;margin:14px 0 0;color:#bcbcbc;font-size:10px}
-.login-note i{color:#cacaca}
+.lg-field i{position:absolute;left:16px;top:50%;transform:translateY(-50%);color:#555;font-size:14px}
+.lg-field input{width:100%;padding:14px 16px 14px 42px;border-radius:11px;border:1px solid #2a1a24;background:#0a0a0a;color:#fff;font-size:14px;outline:none;font-family:'JetBrains Mono',monospace;letter-spacing:2px}
+.lg-field input:focus{border-color:#ff2d95;box-shadow:0 0 0 3px rgba(255,45,149,.12)}
+.lg-btn{width:100%;padding:15px;border:0;border-radius:11px;cursor:pointer;font-size:13px;font-weight:900;letter-spacing:2px;text-transform:uppercase;color:#fff;background:linear-gradient(90deg,#ff2d95,#a855f7);box-shadow:0 10px 30px rgba(255,45,149,.3)}
+.lg-err{min-height:16px;text-align:center;margin-top:10px;color:#ff4d4d;font-size:12px;font-weight:700}
 
 #admin-content{display:none}
-.topbar,.stat-box,.card,.login-card,.admin-nav{
-  background:linear-gradient(155deg, rgba(255,255,255,.058) 0%, rgba(255,255,255,.018) 100%);
-  -webkit-backdrop-filter:blur(22px) saturate(145%);
-  backdrop-filter:blur(22px) saturate(145%);
-  border:1px solid rgba(255,255,255,.11);
-  box-shadow:0 20px 48px rgba(0,0,0,.38), inset 0 1px 0 rgba(255,255,255,.11);
-}
-.topbar{position:sticky;top:12px;z-index:100;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:13px 16px;border-radius:18px;margin-bottom:18px}
-.tb-left{display:flex;align-items:center;gap:12px;min-width:0}
-.tb-ic{width:44px;height:44px;border-radius:14px;background:#0c0d0a;border:1px solid rgba(250,250,250,.35);display:flex;align-items:center;justify-content:center;box-shadow:0 0 24px rgba(202,202,202,.18);overflow:hidden;flex:0 0 auto}
-.tb-name{font-family:Orbitron,sans-serif;font-size:15px;font-weight:900;letter-spacing:1.4px;color:#fafafa;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-.tb-sub{font-size:9px;color:#bcbcbc;letter-spacing:1.3px;text-transform:uppercase;font-weight:700;margin-top:3px}
-.tb-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-.role-badge{font:800 9.5px JetBrains Mono,monospace;padding:3px 8px;border-radius:999px;letter-spacing:.8px;background:rgba(168,168,168,.15);border:1px solid rgba(168,168,168,.38);color:#b8b8b8}
-.role-badge.owner{background:rgba(52,211,153,.15);border-color:rgba(52,211,153,.4);color:#6ee7b7}
+.topbar{display:flex;align-items:center;justify-content:space-between;padding:14px 18px;background:#000;border:1px solid var(--line);border-radius:14px;margin-bottom:16px}
+.tb-left{display:flex;align-items:center;gap:12px}
+.tb-ic{width:42px;height:42px;border-radius:11px;background:linear-gradient(135deg,var(--violet),var(--pink));display:flex;align-items:center;justify-content:center;font-size:20px;color:#fff;box-shadow:0 0 30px rgba(168,85,247,.4)}
+.tb-name{font-family:Orbitron,sans-serif;font-size:16px;font-weight:900;letter-spacing:2px;color:#fff}
+.tb-sub{font-size:10px;color:var(--dim);letter-spacing:2px;text-transform:uppercase;font-weight:700;margin-top:3px}
+.btn{padding:10px 16px;border-radius:10px;border:1px solid var(--line2);background:#0d0d0d;color:#eee;font-size:12px;font-weight:800;cursor:pointer;display:inline-flex;align-items:center;gap:7px;transition:.2s}
+.btn:hover{transform:translateY(-1px)}
+.btn-danger{border-color:rgba(239,68,68,.4);color:#f87171}
+.btn-gold{background:linear-gradient(90deg,var(--gold),var(--gold2));color:#000;border:0;box-shadow:0 8px 24px rgba(255,184,77,.25)}
+.btn-violet{background:linear-gradient(90deg,var(--violet),var(--pink));color:#fff;border:0;box-shadow:0 8px 24px rgba(168,85,247,.3)}
 
-button,input[type="button"],input[type="submit"],a.btn{
-  background:linear-gradient(135deg,rgba(202,202,202,.13),rgba(80,80,80,.34));
-  color:#fafafa;border:1px solid rgba(250,250,250,.22);text-decoration:none;
-  box-shadow:inset 0 1px 0 rgba(250,250,250,.12),0 8px 22px rgba(0,0,0,.18);
-  transition:transform .22s ease,background .22s ease,border-color .22s ease,box-shadow .22s ease;
-}
-button:hover:not(:disabled),a.btn:hover{border-color:rgba(250,250,250,.43);transform:translateY(-1px)}
-.btn{padding:10px 14px;min-height:38px;border-radius:10px;font-size:11.5px;font-weight:800;cursor:pointer;display:inline-flex;align-items:center;gap:7px}
-.btn-danger{border-color:rgba(187,129,116,.38);color:#e8b2a5}
-.btn-gold{background:linear-gradient(135deg,rgba(250,250,250,.9),rgba(202,202,202,.72));color:#141414;border-color:rgba(250,250,250,.72)}
-.btn-violet{background:linear-gradient(135deg,rgba(80,80,80,.46),rgba(16,16,16,.62));color:#fafafa}
-.btn-emerald{background:linear-gradient(135deg,#34d399,#10b981);color:#081611;border-color:rgba(110,231,183,.75)}
+/* Stats strip */
+.stat-strip{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:16px}
+.stat-box{background:linear-gradient(180deg,#131313,#0d0d0d);border:1px solid var(--line);border-radius:12px;padding:14px}
+.stat-box .lbl{font-size:9px;color:var(--muted);text-transform:uppercase;letter-spacing:1px;font-weight:800;margin-bottom:6px}
+.stat-box .val{font-family:'JetBrains Mono',monospace;font-size:19px;font-weight:900;color:var(--gold)}
 
-.admin-intro{display:flex;justify-content:space-between;align-items:flex-end;gap:18px;margin:22px 2px 16px}
-.intro-kicker{font-size:10px;font-weight:800;letter-spacing:1.7px;text-transform:uppercase;color:#cacaca}
-.intro-title{font-size:clamp(22px,3vw,30px);font-weight:850;letter-spacing:-.8px;color:#fafafa;margin-top:5px}
-.intro-copy{font-size:12px;color:#bcbcbc;margin-top:5px}
-.admin-tools{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
-.admin-search{width:min(300px,42vw);height:39px;padding:0 13px;border:1px solid rgba(202,202,202,.22);border-radius:11px;background:rgba(16,16,16,.82);color:#fafafa;outline:none}
-.admin-search:focus{border-color:#cacaca;box-shadow:0 0 0 3px rgba(202,202,202,.12)}
-
-.admin-nav{position:sticky;top:82px;z-index:90;display:flex;gap:5px;overflow-x:auto;margin:0 0 17px;padding:7px;border-radius:14px;scrollbar-width:none}
-.admin-nav::-webkit-scrollbar{display:none}
-.admin-nav a{flex:0 0 auto;display:flex;align-items:center;gap:7px;min-height:42px;padding:9px 12px;border-radius:9px;color:#bcbcbc;text-decoration:none;font-size:11px;font-weight:750;transition:background .2s,color .2s,transform .2s}
-.admin-nav a i{width:25px;height:25px;display:grid;place-items:center;border-radius:8px;background:rgba(202,202,202,.1);font-size:11px;color:#cacaca}
-.admin-nav a:hover,.admin-nav a.active{background:linear-gradient(100deg,rgba(80,80,80,.7),rgba(202,202,202,.1));color:#fafafa;box-shadow:inset 2px 0 #cacaca,0 0 20px rgba(202,202,202,.05)}
-
-.adm-bulk-bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:14px}
-button.adm-chip-btn{height:36px;padding:0 13px;border-radius:10px;font-size:11.5px;font-weight:750;display:inline-flex;align-items:center;gap:6px;background:rgba(255,255,255,.055);border:1px solid rgba(255,255,255,.12);color:#e2e2e2;box-shadow:none;cursor:pointer}
-button.adm-chip-btn.gold{background:rgba(168,168,168,.12);border-color:rgba(168,168,168,.3);color:#b8b8b8}
-button.adm-chip-btn.emerald{background:rgba(52,211,153,.11);border-color:rgba(52,211,153,.28);color:#6ee7b7}
-button.adm-chip-btn.danger{background:rgba(248,113,113,.09);border-color:rgba(248,113,113,.28);color:#fca5a5}
-button.adm-chip-btn.active{background:linear-gradient(135deg,#b8b8b8,#858585);color:#101010;border-color:transparent}
-
-.stat-strip{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:10px;margin-bottom:16px}
-.stat-box{border-radius:16px;min-height:100px;padding:17px 18px;position:relative;overflow:hidden;animation:adminRise .45s both;transition:transform .22s,border-color .22s}
-.stat-box:hover{transform:translateY(-2px);border-color:rgba(202,202,202,.3)}
-.stat-box .lbl{font-size:10px;color:#bcbcbc;text-transform:uppercase;letter-spacing:1.1px;font-weight:800;margin-bottom:6px}
-.stat-box .val{font-family:'JetBrains Mono',monospace;font-size:clamp(20px,2.4vw,27px);font-weight:900;margin-top:10px;background:linear-gradient(100deg,#fafafa,#cacaca 75%,#a0a0a0);-webkit-background-clip:text;background-clip:text;color:transparent}
-
-.owner-card{border-color:rgba(52,211,153,.35)!important;margin-bottom:16px}
-.owner-card .card-head{border-bottom-color:rgba(52,211,153,.18)}
-.owner-card .card-ic{background:rgba(52,211,153,.14);color:#6ee7b7}
-.owner-pill{margin-left:auto;font:800 9.5px JetBrains Mono,monospace;padding:3px 9px;border-radius:999px;background:rgba(52,211,153,.14);border:1px solid rgba(52,211,153,.35);color:#6ee7b7;letter-spacing:.7px}
-.preset-row{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:12px}
-button.preset-chip{height:30px;padding:0 11px;border-radius:8px;font:700 11px JetBrains Mono,monospace;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.12);color:#cacaca;box-shadow:none;cursor:pointer}
-button.preset-chip:hover{border-color:rgba(52,211,153,.5);color:#6ee7b7}
-
-.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
-.card{border-radius:17px;overflow:hidden;min-width:0;scroll-margin-top:145px;transition:transform .22s,border-color .22s;animation:adminRise .5s both}
-.card:hover{border-color:rgba(202,202,202,.3)}
-.card-head{min-height:62px;padding:14px 18px;border-bottom:1px solid rgba(202,202,202,.13);display:flex;align-items:center;gap:10px}
-.card-ic{width:34px;height:34px;border-radius:11px;background:rgba(202,202,202,.13);color:#cacaca;display:flex;align-items:center;justify-content:center;font-size:13px}
-.card-title{font-size:13px;font-weight:800;color:#fafafa}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.card{background:linear-gradient(180deg,#131313,#0d0d0d);border:1px solid var(--line);border-radius:14px;overflow:hidden}
+.card-head{padding:16px 18px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:10px}
+.card-ic{width:32px;height:32px;border-radius:9px;background:rgba(168,85,247,.1);color:var(--violet);display:flex;align-items:center;justify-content:center;font-size:13px}
+.card-title{font-size:14px;font-weight:800;color:#fff}
 .card-body{padding:18px}
-.section-card{margin-top:17px;scroll-margin-top:145px}
 
 .field{margin-bottom:12px}
-.field label{display:block;font-size:10px;color:#b8b8b8;font-weight:800;letter-spacing:1px;text-transform:uppercase;margin-bottom:6px}
-.field input,.field textarea{width:100%;min-height:43px;padding:12px 14px;border-radius:11px;border:1px solid rgba(202,202,202,.22);background:rgba(16,16,16,.82);color:#fafafa;font-size:13px;outline:none;font-family:Inter,sans-serif}
-.field input:focus,.field textarea:focus{border-color:#cacaca;box-shadow:0 0 0 3px rgba(202,202,202,.12)}
-.field textarea{resize:vertical;min-height:96px}
-.eng-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:12px}
+.field label{display:block;font-size:10px;color:var(--muted);font-weight:800;letter-spacing:1px;text-transform:uppercase;margin-bottom:6px}
+.field input,.field textarea{width:100%;padding:12px 14px;border-radius:10px;border:1px solid var(--line2);background:#0a0a0a;color:#fff;font-size:14px;outline:none;font-family:Inter,sans-serif}
+.field input:focus,.field textarea:focus{border-color:var(--violet);box-shadow:0 0 0 3px rgba(168,85,247,.1)}
+.field textarea{resize:vertical;min-height:80px;font-family:Inter,sans-serif}
 
-.info{padding:10px 12px;border-radius:11px;background:rgba(80,80,80,.22);border:1px solid rgba(202,202,202,.2);color:#d4d4d4;font-size:11px;line-height:1.6;margin-bottom:12px;display:flex;gap:8px}
-.info i{color:#cacaca;margin-top:2px}
+.info{padding:10px 12px;border-radius:10px;background:rgba(168,85,247,.06);border:1px solid rgba(168,85,247,.2);color:#c9b3e9;font-size:11px;line-height:1.6;margin-bottom:12px;display:flex;gap:8px}
+.info i{color:var(--violet);margin-top:2px}
 
 .msg{margin-top:12px;padding:11px 13px;border-radius:10px;font-size:12px;font-weight:700;display:none}
 .msg.ok{background:rgba(34,197,94,.08);border:1px solid rgba(34,197,94,.3);color:#4ade80;display:block}
 .msg.err{background:rgba(239,68,68,.08);border:1px solid rgba(239,68,68,.3);color:#f87171;display:block}
 
-.scroll{max-height:420px;overflow-y:auto;padding:13px 15px}
+.scroll{max-height:480px;overflow-y:auto;padding:14px}
 .scroll::-webkit-scrollbar{width:6px}
-.scroll::-webkit-scrollbar-thumb{background:#383838;border-radius:10px}
+.scroll::-webkit-scrollbar-thumb{background:#2a2a2a;border-radius:10px}
 
-.row{padding:13px 14px;border-radius:12px;background:rgba(255,255,255,.032);border:1px solid rgba(255,255,255,.08);box-shadow:inset 0 1px rgba(255,255,255,.05);margin-bottom:10px;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;position:relative;overflow:hidden;transition:.2s}
-.scroll .row:last-child{margin-bottom:0}
-.row:hover{background:rgba(255,255,255,.06);border-color:rgba(255,255,255,.16)}
-.row-code{font-family:'JetBrains Mono',monospace;font-size:13px;font-weight:800;color:#d9d9d9;letter-spacing:.5px}
-.row-meta{display:flex;gap:12px;font-size:10px;color:#bcbcbc;margin-top:4px;flex-wrap:wrap}
-.row-meta b{color:#d9d9d9}
+.row{padding:12px 14px;border-radius:11px;background:#0a0a0a;border:1px solid var(--line);margin-bottom:10px;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.row-code{font-family:'JetBrains Mono',monospace;font-size:13px;font-weight:800;color:var(--gold);letter-spacing:.5px}
+.row-meta{display:flex;gap:12px;font-size:10px;color:var(--dim);margin-top:4px;flex-wrap:wrap}
+.row-meta b{color:var(--green)}
 .row-meta .used{color:var(--red)}
-.copy{padding:6px 10px;border-radius:7px;background:rgba(80,80,80,.38);border:1px solid rgba(202,202,202,.2);color:#fafafa;font-size:10px;font-weight:800;cursor:pointer}
-.copy:hover{border-color:#cacaca}
-.user-name{font-size:13px;font-weight:800;color:#fafafa}
-.user-meta{font-size:10px;color:#bcbcbc;margin-top:4px}
+.copy{padding:6px 10px;border-radius:7px;background:#111;border:1px solid var(--line2);color:#bbb;font-size:10px;font-weight:800;cursor:pointer}
+.copy:hover{color:var(--gold);border-color:var(--gold)}
+.user-name{font-size:13px;font-weight:800;color:#fff}
+.user-meta{font-size:10px;color:var(--dim);margin-top:4px}
+.user-cred{font-family:'JetBrains Mono',monospace;font-size:16px;font-weight:900;color:var(--gold)}
 
+.empty{text-align:center;padding:36px 16px;color:var(--muted);font-size:12px}
+.empty i{font-size:32px;color:#222;display:block;margin-bottom:10px}
+
+.toast-wrap{position:fixed;top:14px;right:14px;z-index:9999;display:flex;flex-direction:column;gap:8px}
+.toast{padding:12px 16px;border-radius:12px;background:#0d0d0d;border:1px solid;font-size:12px;font-weight:700;min-width:220px;animation:slideIn .3s}
+.toast.success{border-color:rgba(34,197,94,.4);color:#4ade80}
+.toast.error{border-color:rgba(239,68,68,.4);color:#f87171}
+.toast.info{border-color:rgba(168,85,247,.4);color:var(--violet)}
+@keyframes slideIn{from{opacity:0;transform:translateX(40px)}to{opacity:1;transform:none}}
+
+@media(max-width:700px){.grid{grid-template-columns:1fr}.stat-strip{grid-template-columns:1fr 1fr}}
+/* Unified smoky black / olive / bone admin interface */
+:root{--bg:#11120d;--card:#24241e;--line:rgba(216,207,188,.17);--line2:rgba(216,207,188,.25);--gold:#d8cfbc;--gold2:#a0a58a;--violet:#a0a58a;--pink:#d8cfbc;--green:#bbc69e;--red:#d18b7d;--text:#fffbf4;--dim:#c2beaf;--muted:#a9a697}
+html,body{background:radial-gradient(ellipse at 15% 0%,rgba(86,84,73,.34),transparent 42%),radial-gradient(ellipse at 88% 95%,rgba(123,130,100,.14),transparent 36%),linear-gradient(145deg,#11120d,#24241e 54%,#171811);color:var(--text)}
+body::before{background:radial-gradient(ellipse 80% 60% at 50% 0%,rgba(160,165,138,.12),transparent 55%),radial-gradient(ellipse 70% 50% at 80% 100%,rgba(216,207,188,.06),transparent 55%)}
+.topbar,.stat-box,.card,.login-card{background:linear-gradient(145deg,rgba(86,84,73,.42),rgba(30,31,25,.84));border-color:rgba(216,207,188,.18);box-shadow:0 18px 42px rgba(0,0,0,.24),inset 0 1px rgba(255,255,255,.05);backdrop-filter:blur(16px)}.tb-ic,.lg-ic{background:linear-gradient(135deg,#a0a58a,#d8cfbc);color:#171811;box-shadow:0 8px 26px rgba(160,165,138,.22)}.tb-name,.lg-title{color:#fffbf4}.tb-name span{color:#d8cfbc}
+.lg-field input,.field input,.field select{background:rgba(17,18,13,.62);border-color:var(--line2);color:var(--text)}.lg-field input:focus,.field input:focus,.field select:focus{border-color:#a0a58a;box-shadow:0 0 0 3px rgba(160,165,138,.12)}
+.lg-btn,.btn-gold,.btn-violet{background:linear-gradient(110deg,#a0a58a,#d8cfbc);color:#171811;border:0;box-shadow:0 9px 26px rgba(160,165,138,.2)}.btn{background:rgba(86,84,73,.38);color:#f5f2eb;border-color:var(--line2)}.btn-danger{color:#e7aaa0}.stat-box .val{color:#e2dac8}.card-head{border-color:var(--line)}.card-ic{background:rgba(160,165,138,.16);color:#d8cfbc}
+/* Admin experience: clear sizing, quick navigation and refined glass surfaces */
+html{scroll-behavior:smooth;scroll-padding-top:92px}.shell{max-width:1220px;padding:26px 28px 64px}
+.topbar{position:sticky;top:12px;z-index:100;padding:13px 16px;border-radius:18px;margin-bottom:18px}
+.tb-ic{width:44px;height:44px;font-size:18px;border-radius:14px}.tb-name{font-size:15px;letter-spacing:1.4px}.tb-sub{font-size:9px;letter-spacing:1.3px}
+.admin-intro{display:flex;justify-content:space-between;align-items:flex-end;gap:18px;margin:22px 2px 16px}.intro-kicker{font-size:10px;font-weight:800;letter-spacing:1.7px;text-transform:uppercase;color:#c6c2b3}.intro-title{font-size:clamp(22px,3vw,30px);font-weight:850;letter-spacing:-.8px;color:#fffbf4;margin-top:5px}.intro-copy{font-size:12px;color:#b8b5a9;margin-top:5px}.admin-tools{display:flex;align-items:center;gap:9px;flex-wrap:wrap}.admin-search{width:min(300px,42vw);height:39px;padding:0 13px;border:1px solid var(--line2);border-radius:11px;background:rgba(17,18,13,.72);color:var(--text);outline:none}.admin-search:focus{border-color:#a0a58a;box-shadow:0 0 0 3px rgba(160,165,138,.1)}
+.admin-nav{position:sticky;top:82px;z-index:90;display:flex;gap:5px;overflow-x:auto;margin:0 0 17px;padding:7px;border:1px solid rgba(216,207,188,.15);border-radius:14px;background:rgba(27,28,22,.84);backdrop-filter:blur(18px);scrollbar-width:none}.admin-nav::-webkit-scrollbar{display:none}.admin-nav a{flex:0 0 auto;display:flex;align-items:center;gap:7px;padding:9px 12px;border-radius:9px;color:#c2beaf;text-decoration:none;font-size:11px;font-weight:750;transition:background .2s,color .2s,transform .2s}.admin-nav a:hover,.admin-nav a.active{background:rgba(160,165,138,.17);color:#fffbf4}.admin-nav a:hover{transform:translateY(-1px)}.admin-nav i{font-size:11px;color:#d8cfbc}
+.stat-strip{gap:12px;margin-bottom:20px}.stat-box{min-height:100px;padding:17px 18px;border-radius:16px;position:relative;overflow:hidden;animation:adminRise .45s both}.stat-box:nth-child(2){animation-delay:.06s}.stat-box:nth-child(3){animation-delay:.12s}.stat-box:nth-child(4){animation-delay:.18s}.stat-box:after{content:"";position:absolute;width:90px;height:90px;right:-36px;top:-45px;border-radius:50%;background:rgba(216,207,188,.06)}.stat-box .lbl{font-size:10px;color:#c2beaf;letter-spacing:1.1px}.stat-box .val{font-size:clamp(20px,2.4vw,27px);margin-top:10px}
+.grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}.card{border-radius:17px;scroll-margin-top:145px;transition:transform .22s,border-color .22s,box-shadow .22s;animation:adminRise .5s both}.card:hover{border-color:rgba(216,207,188,.3);box-shadow:0 22px 50px rgba(0,0,0,.27),inset 0 1px rgba(255,255,255,.06)}.card-head{min-height:62px;padding:14px 18px}.card-ic{width:34px;height:34px;border-radius:11px}.card-title{font-size:13px;letter-spacing:.1px}.card-body{padding:18px}.field label{font-size:10px;color:#c2beaf}.field input,.field textarea{font-size:13px;border-radius:11px;min-height:43px}.field textarea{min-height:96px}.info{background:rgba(160,165,138,.09);border-color:rgba(216,207,188,.16);color:#e0dccf;border-radius:11px}.info i{color:#d8cfbc}.btn{border-radius:10px;min-height:38px}.scroll{max-height:420px;padding:13px 15px}.row{background:rgba(17,18,13,.48);border-color:rgba(216,207,188,.14);border-radius:12px;padding:13px 14px;transition:background .2s,border-color .2s}.row:hover{background:rgba(86,84,73,.26);border-color:rgba(216,207,188,.26)}.row-code{color:#e2dac8}.user-name{color:#fffbf4}.user-meta{color:#c2beaf}.user-cred{color:#e2dac8}.copy{background:rgba(86,84,73,.35);color:#e2dac8;border-color:var(--line2)}.copy:hover{color:#fffbf4;border-color:#d8cfbc}.empty{color:#b8b5a9}.empty i{color:#a0a58a}
+.section-card{margin-top:17px;scroll-margin-top:145px}.scroll .row:last-child{margin-bottom:0}.toast{background:rgba(35,36,29,.96);border-color:var(--line2);color:#fffbf4;box-shadow:0 14px 36px rgba(0,0,0,.3);backdrop-filter:blur(14px)}.toast.success{border-color:rgba(187,198,158,.4);color:#d8e1c2}.toast.error{border-color:rgba(209,139,125,.4);color:#e7aaa0}.toast.info{border-color:rgba(216,207,188,.3);color:#e2dac8}
+.login-screen-inner{width:100%;max-width:430px}.login-card{position:relative;max-width:none;padding:34px 32px 30px;border-radius:24px;overflow:hidden;animation:adminRise .55s cubic-bezier(.2,.8,.2,1) both}.login-card:before{content:"";position:absolute;inset:0 0 auto;height:2px;background:linear-gradient(90deg,transparent,#a0a58a,#d8cfbc,transparent);opacity:.9}.lg-head{margin-bottom:26px}.lg-ic{width:54px;height:54px;border-radius:16px;font-size:20px}.lg-title{font-size:17px;letter-spacing:1.7px}.lg-sub{font-size:9px;letter-spacing:1.5px;color:#c2beaf}.login-note{display:flex;align-items:center;gap:8px;margin:14px 0 0;color:#aaa797;font-size:10px}.login-note i{color:#a0a58a}.lg-field input{height:48px;padding-left:44px;padding-right:48px;border-radius:12px;font-size:13px;letter-spacing:1.3px}.password-toggle{position:absolute;right:9px;top:50%;transform:translateY(-50%);width:34px;height:34px;border:0;border-radius:9px;background:transparent;color:#b8b5a9;cursor:pointer}.password-toggle:hover{background:rgba(160,165,138,.12);color:#fffbf4}.lg-btn{height:48px;border-radius:12px;font-size:11px;letter-spacing:1.5px;transition:transform .2s,box-shadow .2s}.lg-btn:hover{transform:translateY(-2px);box-shadow:0 14px 34px rgba(160,165,138,.3)}.lg-btn:disabled{opacity:.65;cursor:wait;transform:none}
+@keyframes adminRise{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:translateY(0)}}
+@media(max-width:760px){.shell{padding:16px 14px 42px}.topbar{top:8px;padding:11px 12px}.admin-nav{top:70px}.admin-intro{align-items:flex-start;flex-direction:column;margin:18px 2px 14px}.admin-tools{width:100%}.admin-search{width:100%;flex:1}.stat-box{min-height:88px;padding:14px}.stat-box .lbl{font-size:9px}.grid{grid-template-columns:1fr;gap:13px}.section-card{margin-top:13px}.card-head{min-height:56px}.scroll{max-height:360px}}
+@media(max-width:420px){.shell{padding:12px 10px 34px}.tb-name{font-size:13px}.tb-sub{font-size:8px}.tb-ic{width:38px;height:38px}.topbar>.btn{padding:8px 10px;font-size:10px}.admin-nav a{padding:9px 10px;font-size:10px}.stat-strip{gap:8px}.stat-box{min-height:80px;padding:12px}.stat-box .val{font-size:20px}.login-card{padding:29px 22px 24px}.intro-title{font-size:23px}}
+/* Reference direction: near-black glass, fine grid, green and violet glow */
+:root{--bg:#080a0e;--card:#11151c;--line:rgba(220,230,245,.085);--line2:rgba(220,230,245,.13);--gold:#44e69b;--gold2:#8af0bf;--violet:#a879ff;--pink:#d275ff;--green:#4ce5a0;--red:#ff788d;--text:#eef2f7;--dim:#929baa;--muted:#667080}
+html,body{background:radial-gradient(ellipse at 13% 8%,rgba(28,116,83,.12),transparent 35%),radial-gradient(ellipse at 82% 75%,rgba(116,64,205,.16),transparent 37%),linear-gradient(145deg,#080a0e,#0c1017 56%,#080a0d);color:var(--text)}
+body:before{background-image:linear-gradient(rgba(156,176,204,.035) 1px,transparent 1px),linear-gradient(90deg,rgba(156,176,204,.035) 1px,transparent 1px),radial-gradient(ellipse 80% 60% at 50% 0%,rgba(74,236,157,.075),transparent 55%),radial-gradient(ellipse 70% 50% at 80% 100%,rgba(154,98,255,.1),transparent 55%);background-size:34px 34px,34px 34px,auto,auto;mask-image:linear-gradient(to bottom,black,transparent 92%)}
+.topbar,.stat-box,.card,.login-card{background:linear-gradient(145deg,rgba(25,30,39,.88),rgba(13,16,22,.9));border-color:rgba(215,226,244,.09);box-shadow:0 20px 55px rgba(0,0,0,.36),inset 0 1px rgba(255,255,255,.055);backdrop-filter:blur(22px)}
+.topbar{border-radius:18px}.tb-ic,.lg-ic{background:linear-gradient(140deg,#163c31,#155e48 60%,#23334a);color:#75f5b6;box-shadow:0 0 30px rgba(47,232,147,.17);border:1px solid rgba(90,246,174,.19)}.tb-name,.lg-title{color:#f4f7fb}.tb-name span{color:#56e7a4}
+.lg-field input,.field input,.field textarea{background:rgba(5,8,12,.62);border-color:rgba(220,230,245,.12);color:var(--text)}.lg-field input:focus,.field input:focus,.field textarea:focus{border-color:#42df98;box-shadow:0 0 0 3px rgba(66,223,152,.11)}.field select{background:rgba(5,8,12,.62);color:var(--text)}
+.lg-btn,.btn-gold{background:linear-gradient(105deg,#1da56c,#43e29a);color:#06140e;border:0;box-shadow:0 9px 28px rgba(44,225,143,.19)}.btn-violet{background:linear-gradient(105deg,#7652d8,#a879ff);color:#fff;border:0;box-shadow:0 9px 28px rgba(145,99,245,.2)}.btn{background:rgba(255,255,255,.045);color:#e7ebf2;border-color:rgba(220,230,245,.12)}.btn:hover{border-color:rgba(86,235,164,.4);box-shadow:0 8px 24px rgba(44,225,143,.08)}.btn-danger{color:#ff9ba8}
+.admin-intro{margin-top:22px}.intro-kicker{color:#54dfa0}.intro-title{color:#f2f5fa}.intro-copy{color:#919baa}.admin-search{background:rgba(7,10,14,.75);border-color:rgba(220,230,245,.12)}.admin-search:focus{border-color:#44e69b;box-shadow:0 0 0 3px rgba(68,230,155,.1)}
+.stat-box{background:linear-gradient(145deg,rgba(25,30,39,.9),rgba(13,16,22,.94))}.stat-box .lbl{color:#919baa}.stat-box .val{color:#61e5a5}.stat-box:after{background:radial-gradient(circle,rgba(76,229,160,.11),transparent 68%)}
+.card{background:linear-gradient(145deg,rgba(23,28,37,.9),rgba(12,15,21,.94))}.card-head{border-color:rgba(220,230,245,.08)}.card-title{color:#edf1f7}.card-ic{background:rgba(54,219,146,.12);color:#5de6a4}.info{background:rgba(53,213,143,.065);border-color:rgba(69,226,155,.14);color:#bec9d6}.info i{color:#53e5a1}
+.row{background:rgba(5,8,12,.45);border-color:rgba(220,230,245,.08)}.row:hover{background:rgba(48,58,73,.32);border-color:rgba(220,230,245,.16)}.row-code,.user-cred{color:#69e8aa}.user-name{color:#edf1f7}.user-meta,.row-meta{color:#8f9aaa}.row-meta b{color:#57dfa0}.copy{background:rgba(255,255,255,.045);border-color:rgba(220,230,245,.1);color:#bec7d3}.empty{color:#8f9aaa}.empty i{color:#26382f}.scroll::-webkit-scrollbar-thumb{background:#303847}
+.admin-nav{background:rgba(15,19,26,.85);border-color:rgba(220,230,245,.09)}.admin-nav a{color:#9ca6b4}.admin-nav a:hover,.admin-nav a.active{background:linear-gradient(100deg,rgba(39,180,119,.15),rgba(136,91,224,.13));color:#f3f6fb;box-shadow:inset 2px 0 #4de39b}.admin-nav i{color:#7d8a99}.toast{background:rgba(17,21,29,.96);border-color:rgba(220,230,245,.12);color:#edf1f7}.toast.success{color:#77edb3;border-color:rgba(68,230,155,.25)}.toast.error{color:#ff9ba8;border-color:rgba(255,120,141,.25)}.toast.info{color:#c1a8ff;border-color:rgba(168,121,255,.25)}
+#login-screen{background:radial-gradient(ellipse at 50% 42%,rgba(29,82,62,.19),transparent 44%),rgba(5,7,10,.94)!important}.login-card{background:linear-gradient(145deg,rgba(25,30,39,.92),rgba(12,15,21,.96));border-color:rgba(220,230,245,.12)}.login-card:before{background:linear-gradient(90deg,transparent,#45e39b,#9e6eff,transparent)}.lg-sub,.login-note{color:#9ca6b4}.login-note i{color:#57e4a2}.password-toggle{color:#909baa}.password-toggle:hover{background:rgba(71,224,152,.1);color:#eff6f4}.lg-err{color:#ff8496}
+@media(min-width:761px){.shell{display:grid;grid-template-columns:190px minmax(0,1fr);column-gap:22px;align-items:start}.topbar,.admin-intro{grid-column:1/-1}.admin-nav{grid-column:1;grid-row:3 / span 5;align-self:start;top:100px;display:flex;flex-direction:column;overflow:visible;margin:0;padding:10px;border-radius:16px}.admin-nav a{padding:11px 12px;border-radius:10px}.stat-strip{grid-column:2;grid-row:3}.grid#tools{grid-column:2;grid-row:4}.section-card{grid-column:2}.stat-strip{margin-bottom:16px}.admin-intro{margin:18px 2px 14px}.card{min-width:0}}
+@media(max-width:760px){.admin-nav{display:flex;flex-direction:row;overflow-x:auto}.admin-nav a{white-space:nowrap}.shell{display:block}.section-card{width:100%}.stat-strip{grid-template-columns:repeat(2,minmax(0,1fr))}}
+/* Warm olive, muted gold and espresso palette from the new reference */
+:root{--bg:#120f0a;--card:#211a11;--line:rgba(229,214,166,.12);--line2:rgba(229,214,166,.19);--gold:#c9bd7b;--gold2:#e3d89b;--violet:#a887ff;--pink:#c786ff;--green:#54dda0;--red:#d68b72;--text:#f3eddc;--dim:#b9ad8c;--muted:#877b60}
+html,body{background:radial-gradient(ellipse at 13% 9%,rgba(164,143,77,.18),transparent 36%),radial-gradient(ellipse at 82% 76%,rgba(104,69,34,.18),transparent 38%),radial-gradient(ellipse at 90% 12%,rgba(95,61,173,.09),transparent 28%),linear-gradient(145deg,#100d08,#1c160e 57%,#100d08);color:var(--text)}
+body:before{background-image:linear-gradient(rgba(225,207,150,.03) 1px,transparent 1px),linear-gradient(90deg,rgba(225,207,150,.03) 1px,transparent 1px),radial-gradient(ellipse 80% 60% at 50% 0%,rgba(204,184,112,.09),transparent 55%),radial-gradient(ellipse 70% 50% at 80% 100%,rgba(58,205,138,.055),transparent 55%);background-size:34px 34px,34px 34px,auto,auto}
+.topbar,.stat-box,.card,.login-card{background:linear-gradient(145deg,rgba(42,33,21,.9),rgba(22,17,11,.94));border-color:rgba(229,214,166,.12);box-shadow:0 20px 55px rgba(0,0,0,.4),inset 0 1px rgba(255,244,207,.055)}
+.tb-ic,.lg-ic{background:linear-gradient(145deg,#423018,#7b6336 55%,#b5a267);color:#f1e6bc;box-shadow:0 0 30px rgba(194,165,91,.18);border-color:rgba(229,214,166,.17)}.tb-name span{color:#d8c984}
+.lg-field input,.field input,.field textarea,.field select,.admin-search{background:rgba(12,9,6,.7);border-color:rgba(229,214,166,.15);color:var(--text)}.lg-field input:focus,.field input:focus,.field textarea:focus,.admin-search:focus{border-color:#c8b96e;box-shadow:0 0 0 3px rgba(200,185,110,.11)}
+.lg-btn,.btn-gold{background:linear-gradient(110deg,#80653b,#b09a59 55%,#d3c580);color:#21180d;box-shadow:0 9px 28px rgba(187,154,76,.18)}.btn-violet{background:linear-gradient(110deg,#6b4db1,#9574e4 58%,#b28be9);color:#fff;box-shadow:0 9px 28px rgba(139,99,211,.2)}.btn{background:rgba(238,218,165,.045);color:#eee5cf;border-color:rgba(229,214,166,.15)}.btn:hover{border-color:rgba(216,198,126,.46);box-shadow:0 8px 24px rgba(177,145,69,.1)}.btn-danger{color:#e4a293}
+.intro-kicker{color:#cbb86d}.intro-title{color:#f3eddc}.intro-copy{color:#b9ad8c}.admin-search:focus{border-color:#c8b96e}
+.stat-box{background:linear-gradient(145deg,rgba(42,33,21,.91),rgba(22,17,11,.95))}.stat-box .lbl{color:#b9ad8c}.stat-box .val{color:#d6c47c}.stat-box:after{background:radial-gradient(circle,rgba(213,193,119,.13),transparent 68%)}
+.card{background:linear-gradient(145deg,rgba(39,30,19,.92),rgba(20,15,10,.96))}.card-head{border-color:rgba(229,214,166,.1)}.card-title{color:#f3eddc}.card-ic{background:rgba(194,166,91,.14);color:#d5c37b}.info{background:rgba(179,148,69,.08);border-color:rgba(215,193,118,.15);color:#d5c9a9}.info i{color:#d4c17a}
+.row{background:rgba(12,9,6,.46);border-color:rgba(229,214,166,.09)}.row:hover{background:rgba(93,72,40,.24);border-color:rgba(229,214,166,.18)}.row-code,.user-cred{color:#d6c47c}.user-name{color:#f3eddc}.user-meta,.row-meta{color:#b9ad8c}.row-meta b{color:#d4c17a}.copy{background:rgba(238,218,165,.045);border-color:rgba(229,214,166,.12);color:#d4c9ad}.copy:hover{color:#f3eddc;border-color:#c8b96e}.empty{color:#b9ad8c}.empty i{color:#64522d}.scroll::-webkit-scrollbar-thumb{background:#4a3b25}
+.admin-nav{background:rgba(26,20,13,.88);border-color:rgba(229,214,166,.11)}.admin-nav a{color:#c0b394}.admin-nav a:hover,.admin-nav a.active{background:linear-gradient(100deg,rgba(185,151,67,.17),rgba(132,96,43,.13));color:#f5eedc;box-shadow:inset 2px 0 #d1bf74}.admin-nav i{color:#9c8650}.toast{background:rgba(31,24,16,.97);border-color:rgba(229,214,166,.14);color:#f3eddc}.toast.success{color:#83e6b4;border-color:rgba(72,208,139,.27)}.toast.error{color:#e4a293;border-color:rgba(214,139,114,.27)}.toast.info{color:#c7afff;border-color:rgba(161,126,237,.25)}
+#login-screen{background:radial-gradient(ellipse at 50% 42%,rgba(157,124,52,.16),transparent 44%),radial-gradient(ellipse at 82% 55%,rgba(100,68,166,.1),transparent 35%),rgba(9,7,5,.95)!important}.login-card{background:linear-gradient(145deg,rgba(42,33,21,.94),rgba(20,15,10,.97));border-color:rgba(229,214,166,.15)}.login-card:before{background:linear-gradient(90deg,transparent,#a88c4d,#54dda0,#a887ff,transparent)}.lg-sub,.login-note{color:#b9ad8c}.login-note i{color:#54dda0}.password-toggle{color:#b9ad8c}.password-toggle:hover{background:rgba(194,166,91,.1);color:#f3eddc}.lg-err{color:#e4a293}
+:root{--legacy-cyan:#4bd8d0;--legacy-blue:#71aaff;--accent-violet:#a887ff}
+html,body{background:radial-gradient(ellipse at 90% 14%,rgba(61,134,219,.11),transparent 29%),radial-gradient(ellipse at 5% 76%,rgba(52,192,181,.07),transparent 28%),radial-gradient(ellipse at 13% 9%,rgba(164,143,77,.18),transparent 36%),radial-gradient(ellipse at 82% 76%,rgba(104,69,34,.18),transparent 38%),linear-gradient(145deg,#100d08,#1c160e 57%,#100d08)}
+body:before{background-image:linear-gradient(rgba(225,207,150,.03) 1px,transparent 1px),linear-gradient(90deg,rgba(225,207,150,.03) 1px,transparent 1px),radial-gradient(ellipse 80% 60% at 50% 0%,rgba(204,184,112,.09),transparent 55%),radial-gradient(ellipse 70% 50% at 80% 100%,rgba(58,205,138,.055),transparent 55%);background-size:34px 34px,34px 34px,auto,auto}
+.tb-ic,.lg-ic{overflow:hidden;background:#080706}.tb-ic img,.lg-ic img{display:block;width:100%;height:100%;object-fit:contain;padding:1px;background:#080706}
+.btn-gold,.lg-btn{background:linear-gradient(105deg,#80653b 0%,#b09a59 34%,#c9bd7b 57%,#4dbaa9 82%,#71aaff 100%);box-shadow:0 9px 28px rgba(187,154,76,.16),0 0 24px rgba(75,216,208,.08)}
+.btn-violet{background:linear-gradient(105deg,#65502e 0%,#9574e4 56%,#a887ff 100%);box-shadow:0 9px 28px rgba(139,99,211,.18)}
+.stat-box .val{background:linear-gradient(100deg,#d6c47c 0%,#54dda0 48%,#4bd8d0 72%,#a887ff 100%);-webkit-background-clip:text;background-clip:text;color:transparent}
+.admin-nav a:hover,.admin-nav a.active{background:linear-gradient(100deg,rgba(185,151,67,.16),rgba(75,216,208,.1),rgba(132,96,186,.13));box-shadow:inset 2px 0 #d1bf74,0 0 22px rgba(75,216,208,.035)}.admin-nav a.active i{color:#8bd9dc}
+.admin-search:focus{border-color:#4bd8d0;box-shadow:0 0 0 3px rgba(75,216,208,.1)}.card:hover{border-color:rgba(75,216,208,.18)}.card-ic{box-shadow:0 0 16px rgba(75,216,208,.06)}
+.admin-nav a{position:relative;min-height:42px}.admin-nav a i{width:25px;height:25px;display:grid;place-items:center;border-radius:8px;background:rgba(201,189,123,.08);transition:background .2s,color .2s,box-shadow .2s}.admin-nav a:hover i,.admin-nav a.active i{background:linear-gradient(135deg,rgba(201,189,123,.17),rgba(75,216,208,.15),rgba(168,135,255,.14));color:#c4d3df;box-shadow:0 0 16px rgba(75,216,208,.08)}
+.stat-box{transition:transform .22s,border-color .22s,box-shadow .22s}.stat-box:hover{transform:translateY(-2px);border-color:rgba(75,216,208,.2);box-shadow:0 20px 46px rgba(0,0,0,.34),0 0 24px rgba(75,216,208,.045)}.card-head .card-ic{transition:transform .2s,box-shadow .2s}.card:hover .card-head .card-ic{transform:translateY(-1px);box-shadow:0 0 18px rgba(75,216,208,.12),0 0 20px rgba(168,135,255,.08)}
+.row{position:relative;overflow:hidden}.row:after{content:"";position:absolute;inset:0 auto 0 0;width:2px;background:linear-gradient(180deg,#d3c580,#54dda0,#4bd8d0,#a887ff);opacity:0;transition:opacity .2s}.row:hover:after{opacity:1}.copy{position:relative;z-index:1}.admin-nav a.active{background:linear-gradient(100deg,rgba(185,151,67,.16),rgba(75,216,208,.1),rgba(132,96,186,.13));box-shadow:inset 2px 0 #d1bf74,0 0 22px rgba(75,216,208,.035)}
+:root{--bg:#11120d;--card:#24241e;--line:rgba(216,207,188,.16);--line2:rgba(216,207,188,.25);--gold:#d8cfbc;--gold2:#fffbf4;--violet:#777565;--pink:#9a9683;--green:#c2c6a6;--red:#bb8174;--text:#fffbf4;--dim:#c4c0b3;--muted:#969284;--smoke:#11120d;--olive:#565449;--bone:#d8cfbc;--floral:#fffbf4}
+html,body{background:radial-gradient(ellipse at 16% 0%,rgba(86,84,73,.3),transparent 40%),radial-gradient(ellipse at 92% 85%,rgba(216,207,188,.08),transparent 32%),linear-gradient(145deg,#11120d,#1b1c16 56%,#11120d);color:var(--text)}body:before{background-image:linear-gradient(rgba(216,207,188,.025) 1px,transparent 1px),linear-gradient(90deg,rgba(216,207,188,.025) 1px,transparent 1px),radial-gradient(ellipse 80% 60% at 50% 0%,rgba(216,207,188,.07),transparent 55%);background-size:36px 36px,36px 36px,auto}
+.topbar,.stat-box,.card,.login-card{background:linear-gradient(145deg,rgba(86,84,73,.28),rgba(25,26,20,.94));border-color:rgba(216,207,188,.17);box-shadow:0 20px 55px rgba(0,0,0,.34),inset 0 1px rgba(255,251,244,.05);backdrop-filter:blur(20px)}
+.tb-ic,.lg-ic{background:linear-gradient(145deg,#565449,#d8cfbc);color:#11120d;border:1px solid rgba(255,251,244,.2);box-shadow:0 0 26px rgba(216,207,188,.13)}.tb-name,.lg-title{color:#fffbf4}.tb-name span{color:#d8cfbc}
+.btn{background:linear-gradient(145deg,rgba(86,84,73,.55),rgba(52,52,44,.86));border:1px solid rgba(216,207,188,.25);color:#fffbf4}.btn:hover{border-color:#d8cfbc;box-shadow:0 8px 22px rgba(216,207,188,.12)}.btn-gold,.lg-btn{background:linear-gradient(135deg,#d8cfbc,#fffbf4);color:#171811;border:1px solid rgba(255,251,244,.7);box-shadow:0 9px 26px rgba(216,207,188,.17)}.btn-violet{background:linear-gradient(145deg,#565449,#706e5f);color:#fffbf4;border:1px solid rgba(216,207,188,.24);box-shadow:0 9px 24px rgba(0,0,0,.2)}.btn-danger{color:#e2aaa0;border-color:rgba(187,129,116,.32)}
+.admin-intro .intro-kicker{color:#d8cfbc}.intro-title{color:#fffbf4}.intro-copy,.user-meta,.row-meta{color:#c4c0b3}.admin-search,.lg-field input,.field input,.field textarea{background:rgba(17,18,13,.82);border-color:rgba(216,207,188,.22);color:#fffbf4}.admin-search:focus,.lg-field input:focus,.field input:focus,.field textarea:focus{border-color:#d8cfbc;box-shadow:0 0 0 3px rgba(216,207,188,.12)}
+.stat-box .lbl{color:#c4c0b3}.stat-box .val{background:linear-gradient(100deg,#fffbf4,#d8cfbc 75%,#aaa895);-webkit-background-clip:text;background-clip:text;color:transparent}.stat-box:after{background:radial-gradient(circle,rgba(216,207,188,.12),transparent 68%)}
+.card-title,.user-name{color:#fffbf4}.card-ic{background:rgba(216,207,188,.13);color:#d8cfbc;box-shadow:0 0 15px rgba(216,207,188,.08)}.card-head{border-color:rgba(216,207,188,.13)}.info{background:rgba(86,84,73,.22);border-color:rgba(216,207,188,.2);color:#ded9cb}.info i{color:#d8cfbc}
+.admin-nav{background:rgba(29,29,23,.92);border-color:rgba(216,207,188,.18)}.admin-nav a{color:#c4c0b3}.admin-nav a:hover,.admin-nav a.active{background:linear-gradient(100deg,rgba(86,84,73,.7),rgba(216,207,188,.1));color:#fffbf4;box-shadow:inset 2px 0 #d8cfbc,0 0 20px rgba(216,207,188,.05)}.admin-nav i{color:#d8cfbc}.admin-nav a i{background:rgba(216,207,188,.1)}
+.row{background:rgba(17,18,13,.55);border-color:rgba(216,207,188,.14)}.row:hover{background:rgba(86,84,73,.24);border-color:rgba(216,207,188,.26)}.row-code,.user-cred,.row-meta b{color:#e5decc}.copy{background:rgba(86,84,73,.38);border-color:rgba(216,207,188,.2);color:#fffbf4}.copy:hover{color:#fffbf4;border-color:#d8cfbc}.row:after{background:linear-gradient(180deg,#fffbf4,#d8cfbc,#565449)}.toast{background:rgba(33,34,28,.97);border-color:rgba(216,207,188,.2);color:#fffbf4}.toast.success{color:#dce0c3;border-color:rgba(194,198,166,.3)}.toast.info{color:#ded9cb;border-color:rgba(216,207,188,.25)}.toast.error,.lg-err{color:#e2aaa0}
+#login-screen{background:radial-gradient(ellipse at 50% 42%,rgba(86,84,73,.28),transparent 46%),rgba(10,11,8,.96)!important}.login-card{background:linear-gradient(145deg,rgba(86,84,73,.34),rgba(25,26,20,.97));border-color:rgba(216,207,188,.2)}.login-card:before{background:linear-gradient(90deg,transparent,#565449,#d8cfbc,#fffbf4,transparent)}.login-note,.lg-sub{color:#c4c0b3}.login-note i{color:#d8cfbc}.password-toggle{color:#c4c0b3}.password-toggle:hover{color:#fffbf4;background:rgba(216,207,188,.1)}.tb-ic img,.lg-ic img{display:block;width:100%;height:100%;object-fit:contain;object-position:center;padding:0;background:#080706;transform:none}
+/* Unified smoky glass button finish */
+button, input[type="button"], input[type="submit"] {
+  background: linear-gradient(135deg, rgba(216,207,188,.13), rgba(86,84,73,.34)) !important;
+  color: #fffbf4;
+  border: 1px solid rgba(255,251,244,.22) !important;
+  box-shadow: inset 0 1px 0 rgba(255,251,244,.12), 0 8px 22px rgba(0,0,0,.18);
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
+  transition: transform .22s ease, background .22s ease, border-color .22s ease, box-shadow .22s ease;
+}
+button:hover:not(:disabled), input[type="button"]:hover, input[type="submit"]:hover {
+  background: linear-gradient(135deg, rgba(255,251,244,.2), rgba(216,207,188,.16)) !important;
+  border-color: rgba(255,251,244,.43) !important;
+  box-shadow: inset 0 1px 0 rgba(255,251,244,.2), 0 10px 28px rgba(216,207,188,.12);
+  transform: translateY(-1px);
+}
+button:active:not(:disabled), input[type="button"]:active, input[type="submit"]:active { transform: translateY(0) scale(.98); }
+button:disabled { opacity: .55; cursor: not-allowed; }
+.btn-gold, .lg-btn, .launch-btn, .btn-restart, .notice-btn, .btn.primary {
+  background: linear-gradient(135deg, rgba(255,251,244,.9), rgba(216,207,188,.72)) !important;
+  color: #171811 !important;
+  border-color: rgba(255,251,244,.72) !important;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.72), 0 9px 26px rgba(216,207,188,.17);
+}
+.btn-violet, .btn-stop, .btn-squad, .nav-btn, .tab, .copy, .copy-small, .password-toggle, .btn-act, .btn-details, .btn-delete, .btn-danger, .btn.danger {
+  background: linear-gradient(135deg, rgba(86,84,73,.46), rgba(17,18,13,.62)) !important;
+  color: #fffbf4;
+}
+.btn-delete, .btn-danger, .btn.danger { border-color: rgba(187,129,116,.38) !important; color: #e8b2a5; }
+/* Brighter, lively admin control room */
+html,body{background:radial-gradient(ellipse at 12% 4%,rgba(154,150,131,.31),transparent 38%),radial-gradient(ellipse at 88% 24%,rgba(192,198,166,.13),transparent 32%),radial-gradient(ellipse at 72% 92%,rgba(216,207,188,.13),transparent 36%),linear-gradient(145deg,#171811,#282920 52%,#171811);background-size:150% 150%;animation:adminGlow 22s ease-in-out infinite alternate}
+body:before{background-image:linear-gradient(rgba(255,251,244,.035) 1px,transparent 1px),linear-gradient(90deg,rgba(255,251,244,.035) 1px,transparent 1px),radial-gradient(ellipse 80% 60% at 50% 0%,rgba(216,207,188,.11),transparent 55%);background-size:36px 36px,36px 36px,auto}
+.topbar,.stat-box,.card,.login-card{background:linear-gradient(145deg,rgba(86,84,73,.47),rgba(34,35,28,.9));border-color:rgba(255,251,244,.24);box-shadow:0 18px 46px rgba(0,0,0,.24),inset 0 1px rgba(255,251,244,.1),0 0 24px rgba(216,207,188,.035)}
+.admin-nav{background:rgba(43,43,34,.94);border-color:rgba(255,251,244,.23)}.admin-nav a{color:#e4e0d5}.admin-nav a.active{background:linear-gradient(100deg,rgba(216,207,188,.22),rgba(160,165,138,.16));box-shadow:inset 3px 0 #fffbf4,0 0 22px rgba(216,207,188,.08)}
+.card-ic{background:rgba(216,207,188,.2);color:#fffbf4}.info{background:rgba(216,207,188,.13);border-color:rgba(255,251,244,.24);color:#f0ede4}.row{background:rgba(17,18,13,.42);border-color:rgba(255,251,244,.19)}.row:hover{background:rgba(86,84,73,.38);border-color:rgba(255,251,244,.33)}
+.tb-ic,.lg-ic{border:1px solid rgba(255,251,244,.35);box-shadow:0 0 24px rgba(216,207,188,.18)}
+@keyframes adminGlow{from{background-position:0% 0%}to{background-position:100% 100%}}
+/* Smoky-black admin cards */
+.topbar,.stat-box,.card,.login-card{background:linear-gradient(145deg,#24241e 0%,#171811 52%,#11120d 100%)!important;border-color:rgba(216,207,188,.25);box-shadow:0 20px 48px rgba(0,0,0,.4),inset 0 1px rgba(255,251,244,.08)}
+.card-head{background:rgba(17,18,13,.5)}.card-body{background:transparent}.row{background:linear-gradient(110deg,rgba(36,36,30,.88),rgba(17,18,13,.94))}
+/* Mobile admin layout */
+@media(max-width:760px){
+  .shell{width:100%;padding:12px 12px calc(34px + env(safe-area-inset-bottom))}
+  .topbar{position:relative;top:auto;display:flex;flex-wrap:wrap;gap:10px;padding:11px 12px;margin-bottom:12px}
+  .tb-left{min-width:0;flex:1}.tb-name{font-size:14px;letter-spacing:1px}.tb-sub{font-size:8px;letter-spacing:1px}
+  .topbar>.btn{min-height:42px}
+  .admin-nav{position:sticky;top:0;z-index:90;gap:5px;padding:6px;margin:0 -2px 14px;border-radius:12px;scroll-snap-type:x proximity}
+  .admin-nav a{min-height:42px;padding:9px 11px;scroll-snap-align:start}
+  .admin-intro{gap:12px;margin:17px 1px 13px}.intro-title{font-size:clamp(22px,6vw,28px);line-height:1.12}
+  .admin-tools{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px}
+  .admin-search{width:100%;min-width:0;height:44px;font-size:16px}
+  .admin-tools>.btn{min-height:44px;white-space:nowrap}
+  .stat-strip{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}.stat-box{min-width:0;min-height:84px;padding:12px;border-radius:14px}.stat-box .lbl{font-size:9px;letter-spacing:.7px;line-height:1.3}.stat-box .val{font-size:21px}
+  .grid{grid-template-columns:minmax(0,1fr);gap:12px}.card,.section-card{min-width:0;margin-top:0}.card-head{min-height:52px;padding:12px 14px}.card-body{padding:14px}
+  .field input,.field textarea,.lg-field input{font-size:16px}
+  .scroll{max-height:50svh;padding:10px}.row{gap:9px;padding:11px;border-radius:11px}.copy{min-height:38px}
+}
+/* Executive Frosted-Glass Smart Admin Theme */
+html,body{
+  background:
+    radial-gradient(ellipse 68% 44% at 14% 4%, rgba(226,192,109,.12), transparent 55%),
+    radial-gradient(ellipse 56% 40% at 88% 12%, rgba(52,211,153,.09), transparent 55%),
+    linear-gradient(155deg, #070807 0%, #0d0e0b 52%, #080908 100%)!important;
+  background-attachment:fixed!important;
+  animation:none!important;
+}
+.topbar,.stat-box,.card,.login-card,.admin-nav{
+  background:linear-gradient(155deg, rgba(255,255,255,.058) 0%, rgba(255,255,255,.018) 100%)!important;
+  -webkit-backdrop-filter:blur(22px) saturate(145%)!important;
+  backdrop-filter:blur(22px) saturate(145%)!important;
+  border:1px solid rgba(255,255,255,.11)!important;
+  box-shadow:0 20px 48px rgba(0,0,0,.38), inset 0 1px 0 rgba(255,255,255,.11)!important;
+}
+.row{
+  background:rgba(255,255,255,.032)!important;
+  border:1px solid rgba(255,255,255,.08)!important;
+  box-shadow:inset 0 1px rgba(255,255,255,.05)!important;
+}
+.row:hover{background:rgba(255,255,255,.06)!important;border-color:rgba(255,255,255,.16)!important}
+.stat-strip{grid-template-columns:repeat(6,minmax(0,1fr));gap:10px}
+.adm-bulk-bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:14px}
+button.adm-chip-btn{
+  height:36px!important;padding:0 13px!important;border-radius:10px!important;
+  font-size:11.5px!important;font-weight:750!important;display:inline-flex;align-items:center;gap:6px;
+  background:rgba(255,255,255,.055)!important;border:1px solid rgba(255,255,255,.12)!important;color:#eae6da!important;box-shadow:none!important;
+}
+button.adm-chip-btn.gold{background:rgba(226,192,109,.12)!important;border-color:rgba(226,192,109,.3)!important;color:#ecd084!important}
+button.adm-chip-btn.emerald{background:rgba(52,211,153,.11)!important;border-color:rgba(52,211,153,.28)!important;color:#6ee7b7!important}
+button.adm-chip-btn.danger{background:rgba(248,113,113,.09)!important;border-color:rgba(248,113,113,.28)!important;color:#fca5a5!important}
+button.adm-chip-btn.active{background:linear-gradient(135deg,#ebd086,#cba040)!important;color:#14120b!important;border-color:transparent!important}
 .adm-acts{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
-button.adm-sm{height:29px;min-height:29px;padding:0 9px;border-radius:8px;font-size:10.5px;font-weight:750;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.12);color:#dedede;box-shadow:none;display:inline-flex;align-items:center;gap:4px;cursor:pointer}
-button.adm-sm.gold{background:rgba(168,168,168,.12);border-color:rgba(168,168,168,.28);color:#b8b8b8}
-button.adm-sm.danger{background:rgba(248,113,113,.1);border-color:rgba(248,113,113,.28);color:#fca5a5}
-
+button.adm-sm{
+  height:29px!important;min-height:29px!important;padding:0 9px!important;border-radius:8px!important;
+  font-size:10.5px!important;font-weight:750!important;background:rgba(255,255,255,.06)!important;
+  border:1px solid rgba(255,255,255,.12)!important;color:#e5e2d7!important;box-shadow:none!important;
+  display:inline-flex;align-items:center;gap:4px;cursor:pointer;
+}
+button.adm-sm.gold{background:rgba(226,192,109,.12)!important;border-color:rgba(226,192,109,.28)!important;color:#ecd084!important}
+button.adm-sm.danger{background:rgba(248,113,113,.1)!important;border-color:rgba(248,113,113,.28)!important;color:#fca5a5!important}
+.eng-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:12px}
 .adm-log-row{font:500 11px/1.45 JetBrains Mono,monospace;padding:6px 10px;border-radius:8px;background:rgba(255,255,255,.025);border:1px solid rgba(255,255,255,.06);color:#cbd1c5;margin-bottom:5px;word-break:break-word}
 .adm-log-row.ok,.adm-log-row.success{color:#6ee7b7;border-color:rgba(52,211,153,.18)}
 .adm-log-row.error{color:#fca5a5;border-color:rgba(248,113,113,.22)}
-.adm-log-row.warning{color:#a4a4a4;border-color:rgba(144,144,144,.2)}
+.adm-log-row.warning{color:#fcd34d;border-color:rgba(251,191,36,.2)}
 .adm-log-t{color:#787e72;margin-right:8px}
-
-.empty{text-align:center;padding:36px 16px;color:#b0b0b0;font-size:12px}
-.empty i{font-size:32px;color:#989898;display:block;margin-bottom:10px}
-
-.toast-wrap{position:fixed;top:14px;right:14px;z-index:9999;display:flex;flex-direction:column;gap:8px}
-.toast{padding:12px 16px;border-radius:12px;background:rgba(31,31,31,.97);border:1px solid rgba(202,202,202,.2);font-size:12px;font-weight:700;min-width:220px;color:#fafafa;animation:slideIn .3s}
-.toast.success{border-color:rgba(182,182,182,.3);color:#d2d2d2}
-.toast.error{border-color:rgba(209,139,125,.3);color:#e2aaa0}
-.toast.info{border-color:rgba(202,202,202,.25);color:#d4d4d4}
-@keyframes slideIn{from{opacity:0;transform:translateX(40px)}to{opacity:1;transform:none}}
-@keyframes adminRise{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:translateY(0)}}
-
-@media(min-width:761px){
-  .shell{display:grid;grid-template-columns:190px minmax(0,1fr);column-gap:22px;align-items:start}
-  .topbar,.admin-intro{grid-column:1/-1}
-  .admin-nav{grid-column:1;grid-row:3 / span 9;align-self:start;top:100px;display:flex;flex-direction:column;overflow:visible;margin:0;padding:10px;border-radius:16px}
-  .admin-nav a{padding:11px 12px;border-radius:10px}
-  .adm-bulk-bar,.stat-strip,.owner-card,.grid#tools,.section-card{grid-column:2}
-  .stat-strip{margin-bottom:16px}.admin-intro{margin:18px 2px 14px}
-}
 @media(max-width:920px){.stat-strip{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media(max-width:768px){
-  html,body{background-attachment:scroll;overscroll-behavior-y:contain}
+  html,body{background-attachment:scroll!important;animation:none!important;overscroll-behavior-y:contain}
   body{touch-action:pan-y;-webkit-overflow-scrolling:touch}
-  button,a.btn,.topbar,.stat-box,.card,.login-card,.admin-nav,.row,.toast,#adm-pop-bg,#adm-pop-card{-webkit-backdrop-filter:none!important;backdrop-filter:none!important}
-  .topbar,.stat-box,.card,.login-card,.admin-nav,#adm-pop-card{background:linear-gradient(160deg,#161616,#0f100d);box-shadow:0 4px 14px rgba(0,0,0,.32)}
-  #adm-pop-bg{background:rgba(6,7,6,.86)}
+  button,input[type="button"],input[type="submit"],.topbar,.stat-box,.card,.login-card,.admin-nav,.row,.toast,#adm-pop-bg,#adm-pop-card{
+    -webkit-backdrop-filter:none!important;backdrop-filter:none!important;
+  }
+  .topbar,.stat-box,.card,.login-card,.admin-nav,#adm-pop-card{background:linear-gradient(160deg,#171814,#0f100d)!important;box-shadow:0 4px 14px rgba(0,0,0,.32)!important}
+  #adm-pop-bg{background:rgba(6,7,6,.86)!important}
+  .card,.stat-box,.row{contain:layout style}
   .stat-strip{grid-template-columns:repeat(2,minmax(0,1fr))}
   .eng-grid{grid-template-columns:1fr}
-  .shell{display:block;padding:12px 12px calc(34px + env(safe-area-inset-bottom))}
-  .topbar{position:relative;top:auto;flex-wrap:wrap;gap:10px;padding:11px 12px;margin-bottom:12px}
-  .admin-nav{position:sticky;top:0;z-index:90;flex-direction:row;overflow-x:auto;padding:6px;margin:0 -2px 14px;border-radius:12px}
-  .admin-nav a{white-space:nowrap}
-  .admin-intro{align-items:flex-start;flex-direction:column;margin:17px 1px 13px}
-  .admin-tools{width:100%;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px}
-  .admin-search{width:100%;min-width:0;height:44px;font-size:16px}
-  .grid{grid-template-columns:1fr;gap:12px}
-  .field input,.field textarea,.lg-field input{font-size:16px}
-  .scroll{max-height:50svh;padding:10px}
+  *{transition-duration:.1s!important}
 }
-
-/* Emblem Fix & Size Lock */
-img[src*="logo.png"], img[src*="guild-emblem"]{display:block!important;width:100%!important;height:100%!important;object-fit:contain!important;object-position:center center!important;padding:0!important;margin:0!important;transform:none!important;background:#0c0d0a!important}
-.tb-ic,.lg-ic{flex:0 0 auto!important;aspect-ratio:1/1!important;box-sizing:border-box!important;overflow:hidden!important}
 </style>
-<link rel="icon" type="image/png" href="/assets/logo.png">
-<script src="https://telegram.org/js/telegram-web-app.js"></script>
-<link rel="stylesheet" href="/assets/matrix.css">
 </head>
 <body>
 
 <div id="login-screen">
     <div class="login-screen-inner"><div class="login-card">
         <div class="lg-head">
-            <div class="lg-ic"><img src="/assets/logo.png" alt="MATRIX GLORY BOT"></div>
-            <div><div class="lg-title">ADMIN / OWNER</div><div class="lg-sub">𝗠𝗔𝗧𝗥𝗜𝗫 𝗚𝗟𝗢𝗥𝗬 𝗕𝗢𝗧 • Master Access</div></div>
+            <div class="lg-ic"><img src="../assets/guild-emblem.png?v=2" alt=""></div>
+            <div><div class="lg-title">ADMIN PANEL</div><div class="lg-sub">Master Access</div></div>
         </div>
         <form onsubmit="submitPw(event)">
             <div class="lg-field"><i class="fa-solid fa-lock"></i>
-                <input id="pw" type="password" placeholder="ADMIN OR OWNER PASSWORD" autocomplete="current-password" required aria-label="Admin or Owner password">
+                <input id="pw" type="password" placeholder="ADMIN PASSWORD" autocomplete="current-password" required aria-label="Admin password">
                 <button class="password-toggle" id="pw-toggle" type="button" aria-label="Show password" aria-pressed="false"><i class="fa-solid fa-eye"></i></button>
             </div>
             <div id="lg-err" class="lg-err" role="alert" aria-live="polite"></div>
-            <button class="lg-btn" id="admin-login-btn" type="submit"><i class="fa-solid fa-unlock"></i> Unlock Panel</button>
+            <button class="lg-btn" id="admin-login-btn" type="submit"><i class="fa-solid fa-unlock"></i> Unlock Admin</button>
         </form>
-        <div class="login-note"><i class="fa-solid fa-lock"></i><span>Enter Admin or Owner password to unlock</span></div>
+        <div class="login-note"><i class="fa-solid fa-lock"></i><span>Protected admin access · Secure session</span></div>
     </div></div>
 </div>
 
@@ -235,23 +308,17 @@ img[src*="logo.png"], img[src*="guild-emblem"]{display:block!important;width:100
 <div class="shell">
     <div class="topbar">
         <div class="tb-left">
-            <div class="tb-ic"><img src="/assets/logo.png" alt="MATRIX GLORY BOT"></div>
-            <div>
-                <div class="tb-name">ADMIN PANEL <span class="role-badge" id="adm-role-badge">ADMIN</span></div>
-                <div class="tb-sub">𝗠𝗔𝗧𝗥𝗜𝗫 𝗚𝗟𝗢𝗥𝗬 𝗕𝗢𝗧 • Master Control</div>
-            </div>
+            <div class="tb-ic"><img src="../assets/guild-emblem.png?v=2" alt=""></div>
+            <div><div class="tb-name">ADMIN PANEL</div><div class="tb-sub">MATRIX GLORY BOT • Master Control</div></div>
         </div>
-        <div class="tb-actions">
-            <a class="btn" href="/dashboard"><i class="fa-solid fa-rocket"></i> Launch Guild</a>
-            <a class="btn" href="/index"><i class="fa-solid fa-terminal"></i> Live Console</a>
-            <button class="btn btn-danger" onclick="logout()"><i class="fa-solid fa-right-from-bracket"></i> Exit</button>
-        </div>
+        <button class="btn btn-danger" onclick="logout()"><i class="fa-solid fa-right-from-bracket"></i> Exit</button>
     </div>
 
-    <div class="admin-intro"><div><div class="intro-kicker">MATRIX GLORY BOT · ADMINISTRATION</div><div class="intro-title">Welcome to your control room</div><div class="intro-copy">Manage users, credits, proxies, engine tuning, and launches from one place.</div></div><div class="admin-tools"><input id="admin-search" class="admin-search" type="search" placeholder="Search users, coupons, history…" aria-label="Search admin records"><button class="btn btn-gold" id="refresh-admin" type="button" onclick="manualRefreshAdmin()"><i class="fa-solid fa-rotate"></i> Refresh data</button></div></div>
+    <div class="admin-intro"><div><div class="intro-kicker">MATRIX GLORY BOT · ADMINISTRATION</div><div class="intro-title">Welcome to your control room</div><div class="intro-copy">Manage users, credits, notices, and launches from one place.</div></div><div class="admin-tools"><input id="admin-search" class="admin-search" type="search" placeholder="Search users, coupons, history…" aria-label="Search admin records"><button class="btn btn-gold" id="refresh-admin" type="button" onclick="manualRefreshAdmin()"><i class="fa-solid fa-rotate"></i> Refresh data</button></div></div>
 
-    <nav class="admin-nav" aria-label="Admin sections"><a class="active" href="#overview"><i class="fa-solid fa-chart-pie"></i>Overview</a><a id="nav-owner-link" href="#owner-signup-card" style="display:none"><i class="fa-solid fa-crown"></i>Owner Limits</a><a href="#squads"><i class="fa-solid fa-server"></i>Live Squads</a><a href="#proxies"><i class="fa-solid fa-network-wired"></i>Proxies</a><a href="#licenses"><i class="fa-solid fa-key"></i>Licenses</a><a href="#logs"><i class="fa-solid fa-terminal"></i>Live Logs</a><a href="#tools"><i class="fa-solid fa-wand-magic-sparkles"></i>Quick tools</a><a href="#engine"><i class="fa-solid fa-sliders"></i>Engine</a><a href="#coupons"><i class="fa-solid fa-ticket"></i>Coupons</a><a href="#users"><i class="fa-solid fa-users"></i>Users</a><a href="#history"><i class="fa-solid fa-clock-rotate-left"></i>History</a></nav>
+    <nav class="admin-nav" aria-label="Admin sections"><a class="active" href="#overview"><i class="fa-solid fa-chart-pie"></i>Overview</a><a href="#squads"><i class="fa-solid fa-server"></i>Live Squads</a><a href="#logs"><i class="fa-solid fa-terminal"></i>Live Logs</a><a href="#tools"><i class="fa-solid fa-wand-magic-sparkles"></i>Quick tools</a><a href="#engine"><i class="fa-solid fa-sliders"></i>Engine</a><a href="#coupons"><i class="fa-solid fa-ticket"></i>Coupons</a><a href="#users"><i class="fa-solid fa-users"></i>Users</a><a href="#history"><i class="fa-solid fa-clock-rotate-left"></i>History</a></nav>
 
+    <!-- Master Quick Controls -->
     <div class="adm-bulk-bar">
         <button class="adm-chip-btn gold" type="button" onclick="bulkAction('sync_guilds')"><i class="fa-solid fa-arrows-rotate"></i>Sync All Guilds</button>
         <button class="adm-chip-btn emerald" type="button" onclick="bulkAction('resume_all')"><i class="fa-solid fa-play"></i>Resume All Bots</button>
@@ -260,6 +327,7 @@ img[src*="logo.png"], img[src*="guild-emblem"]{display:block!important;width:100
         <button class="adm-chip-btn danger" type="button" onclick="bulkAction('clear_logs')"><i class="fa-solid fa-broom"></i>Clear Logs</button>
     </div>
 
+    <!-- Stats strip -->
     <div class="stat-strip" id="overview">
         <div class="stat-box"><div class="lbl">Total Users</div><div class="val" id="st-users">0</div></div>
         <div class="stat-box"><div class="lbl">Credits Remaining</div><div class="val" id="st-credits">0</div></div>
@@ -269,67 +337,12 @@ img[src*="logo.png"], img[src*="guild-emblem"]{display:block!important;width:100
         <div class="stat-box"><div class="lbl">Coupons</div><div class="val" id="st-coupons">0</div></div>
     </div>
 
-    <!-- OWNER ONLY SECTION -->
-    <div class="card owner-card" id="owner-signup-card" style="display:none">
-        <div class="card-head">
-            <div class="card-ic"><i class="fa-solid fa-crown"></i></div>
-            <div class="card-title">Owner Control — New User Signup Credits</div>
-            <span class="owner-pill">OWNER ONLY</span>
-        </div>
-        <div class="card-body">
-            <div class="info" style="border-color:rgba(52,211,153,.28);background:rgba(52,211,153,.07)">
-                <i class="fa-solid fa-shield-halved" style="color:#6ee7b7"></i>
-                <div>Set how many credits every <b>newly registered user</b> automatically receives upon creating an account. Only the <b>Owner</b> can see and change this limit (Current: <b id="owner-cur-signup" style="color:#6ee7b7">20</b> credits).</div>
-            </div>
-            <div class="preset-row">
-                <button type="button" class="preset-chip" onclick="setSignupPreset(0)">0</button>
-                <button type="button" class="preset-chip" onclick="setSignupPreset(5)">5</button>
-                <button type="button" class="preset-chip" onclick="setSignupPreset(10)">10</button>
-                <button type="button" class="preset-chip" onclick="setSignupPreset(20)">20</button>
-                <button type="button" class="preset-chip" onclick="setSignupPreset(50)">50</button>
-                <button type="button" class="preset-chip" onclick="setSignupPreset(100)">100</button>
-                <button type="button" class="preset-chip" onclick="setSignupPreset(500)">500</button>
-                <button type="button" class="preset-chip" onclick="setSignupPreset(1000)">1000</button>
-            </div>
-            <div class="eng-grid" style="grid-template-columns:1fr auto;align-items:end">
-                <div class="field" style="margin:0"><label>Signup Bonus Credits (Any Number ≥ 0)</label><input id="owner-signup-val" type="number" min="0" value="20" placeholder="e.g. 5, 10, 100, 1000"></div>
-                <button class="btn btn-emerald" type="button" onclick="saveOwnerSignupCredits()" style="height:43px"><i class="fa-solid fa-check"></i> Save Limit</button>
-            </div>
-            <div id="owner-signup-msg" class="msg"></div>
-        </div>
-    </div>
-
     <div class="card section-card" id="squads">
         <div class="card-head" style="justify-content:space-between">
-            <div style="display:flex;align-items:center;gap:10px"><div class="card-ic"><i class="fa-solid fa-server"></i></div><div class="card-title">Live Squads &amp; Guild Control</div></div>
-            <span id="adm-sq-cnt" style="font:700 11px JetBrains Mono,monospace;color:#b8b8b8">0 active</span>
+            <div style="display:flex;align-items:center;gap:10px"><div class="card-ic"><i class="fa-solid fa-server"></i></div><div class="card-title">Live Squads & Guild Control</div></div>
+            <span id="adm-sq-cnt" style="font:700 11px JetBrains Mono,monospace;color:#ecd084">0 active</span>
         </div>
         <div class="scroll" id="squads-box" style="max-height:300px"><div class="empty"><i class="fa-solid fa-server"></i>Loading squads...</div></div>
-    </div>
-
-    <div class="card section-card" id="proxies">
-        <div class="card-head" style="justify-content:space-between;flex-wrap:wrap;gap:8px">
-            <div style="display:flex;align-items:center;gap:10px"><div class="card-ic"><i class="fa-solid fa-network-wired"></i></div><div class="card-title">Guest Generator Proxies (429 Bypass)</div></div>
-            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-                <span id="prx-cd-status" style="font:700 10.5px JetBrains Mono,monospace;color:#6ee7b7">Direct-IP Ready</span>
-                <span id="prx-count" style="font:800 10.5px JetBrains Mono,monospace;padding:3px 9px;border-radius:999px;background:rgba(168,168,168,.12);border:1px solid rgba(168,168,168,.3);color:#b8b8b8">0 proxies</span>
-            </div>
-        </div>
-        <div class="card-body">
-            <div class="info">
-                <i class="fa-solid fa-shield-halved"></i>
-                <div>Paste 1 proxy per line to bypass Garena <b>429 Rate Limits</b> &amp; speed up 4-bot generation. Supported: <code>ip:port</code>, <code>ip:port:user:pass</code>, or <code>http://user:pass@ip:port</code>.</div>
-            </div>
-            <div class="field">
-                <label>Rotating HTTP/HTTPS Proxies (1 per line)</label>
-                <textarea id="prx-list" style="font-family:'JetBrains Mono',monospace;font-size:12px;min-height:110px" placeholder="http://user:pass@1.2.3.4:8080&#10;5.6.7.8:3128&#10;9.10.11.12:8000:myuser:mypass"></textarea>
-            </div>
-            <div class="adm-acts" style="justify-content:space-between">
-                <button class="btn btn-gold" type="button" onclick="saveProxies()"><i class="fa-solid fa-floppy-disk"></i> Save Proxies</button>
-                <button class="btn btn-danger" type="button" onclick="clearProxies()"><i class="fa-solid fa-trash"></i> Clear All</button>
-            </div>
-            <div id="prx-msg" class="msg"></div>
-        </div>
     </div>
 
     <div class="grid" id="tools">
@@ -371,14 +384,15 @@ img[src*="logo.png"], img[src*="guild-emblem"]{display:block!important;width:100
         <div class="card" id="engine">
             <div class="card-head"><div class="card-ic"><i class="fa-solid fa-sliders"></i></div><div class="card-title">Engine Live Tuning</div></div>
             <div class="card-body">
-                <div class="info"><i class="fa-solid fa-bolt"></i><div>Saved to <code>settings.json</code> and persisted across restarts. Keep Max Parallel at <b>0</b> (unlimited) and Idle at <b>15s</b> for maximum glory speed.</div></div>
+                <div class="info"><i class="fa-solid fa-bolt"></i><div>Adjust parallel limits & timeouts live without restarting the server. Set <b>0</b> for unlimited parallel matches.</div></div>
                 <div class="eng-grid">
                     <div class="field"><label>Max Parallel Matches (0=Unlimited)</label><input id="eng-conc" type="number" min="0" max="100" value="0"></div>
-                    <div class="field"><label>Match Idle Timeout (sec)</label><input id="eng-idle" type="number" min="8" max="300" value="15"></div>
-                    <div class="field"><label>Search Timeout (sec)</label><input id="eng-search" type="number" min="15" max="180" value="28"></div>
+                    <div class="field"><label>Match Idle Timeout (sec)</label><input id="eng-idle" type="number" min="8" max="300" value="22"></div>
+                    <div class="field"><label>Search Timeout (sec)</label><input id="eng-search" type="number" min="15" max="180" value="45"></div>
                     <div class="field"><label>Token Cache TTL (sec)</label><input id="eng-ttl" type="number" min="300" max="43200" value="21600"></div>
+                    <div class="field" style="grid-column:1/-1"><label>New Match Delay (sec, 0=Instant)</label><input id="eng-delay" type="number" min="0" max="60" step="0.5" value="6"></div>
                 </div>
-                <button class="btn btn-gold" style="width:100%;justify-content:center" onclick="saveEngineSettings()"><i class="fa-solid fa-check"></i> Apply &amp; Save Live</button>
+                <button class="btn btn-gold" style="width:100%;justify-content:center" onclick="saveEngineSettings()"><i class="fa-solid fa-check"></i> Apply Settings Live</button>
                 <div id="eng-msg" class="msg"></div>
             </div>
         </div>
@@ -387,32 +401,6 @@ img[src*="logo.png"], img[src*="guild-emblem"]{display:block!important;width:100
             <div class="card-head"><div class="card-ic"><i class="fa-solid fa-list"></i></div><div class="card-title">Active Notices</div></div>
             <div class="scroll" id="notices-box" style="max-height:220px"><div class="empty"><i class="fa-solid fa-bullhorn"></i>No notices</div></div>
         </div>
-    </div>
-
-    <div class="card section-card" id="licenses">
-        <div class="card-head" style="justify-content:space-between;flex-wrap:wrap;gap:8px">
-            <div style="display:flex;align-items:center;gap:10px"><div class="card-ic"><i class="fa-solid fa-key"></i></div><div class="card-title">License Keys</div></div>
-            <div class="adm-acts">
-                <button class="adm-chip-btn active" type="button" data-lf="all" onclick="setLicFilter('all',this)">All</button>
-                <button class="adm-chip-btn" type="button" data-lf="unused" onclick="setLicFilter('unused',this)">Unused</button>
-                <button class="adm-chip-btn" type="button" data-lf="active" onclick="setLicFilter('active',this)">Active</button>
-                <button class="adm-chip-btn" type="button" data-lf="expired" onclick="setLicFilter('expired',this)">Expired</button>
-                <button class="adm-chip-btn" type="button" data-lf="revoked" onclick="setLicFilter('revoked',this)">Revoked</button>
-            </div>
-        </div>
-        <div class="card-body">
-            <div class="info"><i class="fa-solid fa-circle-info"></i><div>A key starts counting on first use and can be used on up to the chosen number of devices (each Telegram account or browser takes one slot). Days = 0 means lifetime.</div></div>
-            <div class="eng-grid">
-                <div class="field"><label>Days (0 = lifetime)</label><input id="lc-days" type="number" min="0" max="3650" value="30"></div>
-                <div class="field"><label>Bonus credits</label><input id="lc-credits" type="number" min="0" max="100000" value="0"></div>
-                <div class="field"><label>Quantity (1-50)</label><input id="lc-count" type="number" min="1" max="50" value="1"></div>
-                <div class="field"><label>Devices (1-20)</label><input id="lc-devices" type="number" min="1" max="20" value="1"></div>
-                <div class="field"><label>Note (buyer)</label><input id="lc-note" type="text" maxlength="80" placeholder="optional"></div>
-            </div>
-            <button class="btn" style="width:100%;justify-content:center" onclick="createLicense()"><i class="fa-solid fa-key"></i> Generate key(s)</button>
-            <div id="lc-msg" class="msg"></div>
-        </div>
-        <div class="scroll" id="licenses-box"><div class="empty"><i class="fa-solid fa-key"></i>Loading...</div></div>
     </div>
 
     <div class="card section-card" id="coupons">
@@ -467,24 +455,22 @@ img[src*="logo.png"], img[src*="guild-emblem"]{display:block!important;width:100
 <div id="adm-pop-bg" style="position:fixed;inset:0;z-index:9500;display:none;align-items:center;justify-content:center;padding:18px;background:rgba(6,7,6,.68);backdrop-filter:blur(14px)">
     <div id="adm-pop-card" style="width:min(390px,100%);padding:22px 20px 18px;border-radius:18px;background:linear-gradient(155deg,rgba(38,40,33,.92),rgba(16,17,14,.96));backdrop-filter:blur(26px);border:1px solid rgba(255,255,255,.15);box-shadow:0 30px 85px rgba(0,0,0,.65),inset 0 1px rgba(255,255,255,.14)">
         <div style="display:flex;align-items:center;gap:12px;margin-bottom:10px">
-            <div style="width:38px;height:38px;border-radius:11px;display:grid;place-items:center;font-size:15px;flex-shrink:0;background:rgba(168,168,168,.14);border:1px solid rgba(168,168,168,.3);color:#b8b8b8" id="adm-pop-ic"><i class="fa-solid fa-shield-halved"></i></div>
+            <div style="width:38px;height:38px;border-radius:11px;display:grid;place-items:center;font-size:15px;flex-shrink:0;background:rgba(226,192,109,.14);border:1px solid rgba(226,192,109,.3);color:#ecd084" id="adm-pop-ic"><i class="fa-solid fa-shield-halved"></i></div>
             <div>
                 <div style="font-size:9.5px;font-weight:700;letter-spacing:.9px;text-transform:uppercase;color:#858b7f">Admin Control</div>
-                <div style="font-size:15px;font-weight:800;color:#fafafa;margin-top:2px" id="adm-pop-tt">Confirm Action</div>
+                <div style="font-size:15px;font-weight:800;color:#fffbf4;margin-top:2px" id="adm-pop-tt">Confirm Action</div>
             </div>
         </div>
         <div style="font-size:12.5px;line-height:1.5;color:#b8bdb2;margin-bottom:14px" id="adm-pop-msg"></div>
-        <input id="adm-pop-input" type="text" style="display:none;width:100%;height:40px;padding:0 12px;border-radius:10px;background:rgba(10,11,9,.75);border:1px solid rgba(255,255,255,.14);color:#fafafa;margin-bottom:14px;outline:none">
+        <input id="adm-pop-input" type="text" style="display:none;width:100%;height:40px;padding:0 12px;border-radius:10px;background:rgba(10,11,9,.75);border:1px solid rgba(255,255,255,.14);color:#fffbf4;margin-bottom:14px;outline:none">
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:9px">
             <button type="button" id="adm-pop-no" style="height:38px;border-radius:10px;font-size:12px;font-weight:750">Cancel</button>
-            <button type="button" id="adm-pop-yes" class="btn-danger" style="height:38px;border-radius:10px;font-size:12px;font-weight:750;background:linear-gradient(135deg,#ef4444,#b91c1c);color:#fff;border:0">Confirm</button>
+            <button type="button" id="adm-pop-yes" class="btn-danger" style="height:38px;border-radius:10px;font-size:12px;font-weight:750;background:linear-gradient(135deg,#ef4444,#b91c1c)!important;color:#fff!important;border:0!important">Confirm</button>
         </div>
     </div>
 </div>
 
 <script>
-let _isOwner = false;
-
 function esc(s){return String(s||"").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");}
 function toast(msg, type="info"){
     const w = document.getElementById("toast-wrap");
@@ -492,123 +478,6 @@ function toast(msg, type="info"){
     t.className = "toast " + type; t.innerText = msg;
     w.appendChild(t);
     setTimeout(()=>{t.style.opacity="0";setTimeout(()=>t.remove(),300)},3000);
-}
-
-function setRoleBadge(role, isOwner){
-    const r = String(role || "ADMIN").toUpperCase();
-    _isOwner = Boolean(isOwner) || (r === "OWNER");
-    const el = document.getElementById("adm-role-badge");
-    if(el){
-        el.innerText = r;
-        el.className = "role-badge" + (_isOwner ? " owner" : "");
-    }
-    const oc = document.getElementById("owner-signup-card");
-    const navO = document.getElementById("nav-owner-link");
-    if(oc) oc.style.display = _isOwner ? "block" : "none";
-    if(navO) navO.style.display = _isOwner ? "flex" : "none";
-}
-
-function setSignupPreset(val){
-    const inp = document.getElementById("owner-signup-val");
-    if(inp) inp.value = String(val);
-}
-
-async function loadOwnerSignupCredits(){
-    if(!_isOwner) return;
-    try{
-        const r = await fetch("/api/admin/owner/signup_credits");
-        const d = await r.json();
-        if(!d.ok) return;
-        const curEl = document.getElementById("owner-cur-signup");
-        const inpEl = document.getElementById("owner-signup-val");
-        if(curEl) curEl.innerText = d.signup_credits;
-        if(inpEl && document.activeElement !== inpEl) inpEl.value = d.signup_credits;
-    }catch(e){}
-}
-
-async function saveOwnerSignupCredits(){
-    if(!_isOwner){ toast("Owner access required", "error"); return; }
-    const inp = document.getElementById("owner-signup-val");
-    const msg = document.getElementById("owner-signup-msg");
-    msg.className = "msg";
-    const val = parseInt(String(inp.value || "").trim(), 10);
-    if(isNaN(val) || val < 0){
-        msg.className = "msg err";
-        msg.innerText = "❌ Enter a valid number (0 or more)";
-        return;
-    }
-    try{
-        const r = await fetch("/api/admin/owner/signup_credits", {
-            method:"POST",
-            headers:{"Content-Type":"application/json"},
-            body: JSON.stringify({signup_credits: val})
-        });
-        const d = await r.json();
-        if(d.ok){
-            document.getElementById("owner-cur-signup").innerText = d.signup_credits;
-            msg.className = "msg ok";
-            msg.innerText = "✅ New users will now get " + d.signup_credits + " credits on signup!";
-            toast("Signup credits set to " + d.signup_credits, "success");
-        } else {
-            msg.className = "msg err";
-            msg.innerText = "❌ " + (d.error || "Failed");
-        }
-    }catch(e){ toast("Network error", "error"); }
-}
-
-async function loadProxies(){
-    try{
-        const r = await fetch("/api/admin/proxies");
-        const d = await r.json();
-        if(!d.ok) return;
-        const cntEl = document.getElementById("prx-count");
-        const boxEl = document.getElementById("prx-list");
-        const cdEl = document.getElementById("prx-cd-status");
-        if(cntEl) cntEl.innerText = `${d.count || 0} prox${Number(d.count||0)===1?"y":"ies"}`;
-        if(boxEl && document.activeElement !== boxEl) boxEl.value = d.proxies || "";
-        if(cdEl && d.status){
-            if(Number(d.count||0) > 0){
-                cdEl.style.color = "#6ee7b7";
-                cdEl.innerText = `Proxy Rotation Active (${d.count})`;
-            } else if(d.status.cooling_down){
-                cdEl.style.color = "#fca5a5";
-                cdEl.innerText = `Direct-IP 429 Cooldown (${d.status.remaining}s)`;
-            } else {
-                cdEl.style.color = "#b8b8b8";
-                cdEl.innerText = "Direct-IP Sequential";
-            }
-        }
-    }catch(e){}
-}
-
-async function saveProxies(){
-    const box = document.getElementById("prx-list");
-    const msg = document.getElementById("prx-msg");
-    msg.className = "msg";
-    try{
-        const r = await fetch("/api/admin/proxies", {
-            method:"POST",
-            headers:{"Content-Type":"application/json"},
-            body: JSON.stringify({proxies: box ? box.value : ""})
-        });
-        const d = await r.json();
-        if(d.ok){
-            msg.className = "msg ok";
-            msg.innerText = `✅ Saved ${d.count} valid proxy(s)!`;
-            toast(`Saved ${d.count} proxies`, "success");
-            loadProxies();
-        } else {
-            msg.className = "msg err";
-            msg.innerText = "❌ " + (d.error || "Failed");
-        }
-    }catch(e){ toast("Network error", "error"); }
-}
-
-async function clearProxies(){
-    if(!(await adminConfirm("Clear Proxies", "Remove all configured proxies and fall back to Direct-IP?"))) return;
-    const box = document.getElementById("prx-list");
-    if(box) box.value = "";
-    await saveProxies();
 }
 
 async function submitPw(e){
@@ -622,10 +491,10 @@ async function submitPw(e){
     try{
         const r = await fetch("/api/admin/login", {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({password: pw})});
         const d = await r.json();
-        if(d.ok){ setRoleBadge(d.role || "ADMIN", d.is_owner); showAdminContent(); }
+        if(d.ok){ showAdminContent(); }
         else { err.innerText = d.error || "Wrong password"; }
     }catch(ex){ err.innerText = "Network error"; }
-    finally{loginButton.disabled = false;loginButton.innerHTML = '<i class="fa-solid fa-unlock"></i> Unlock Panel';}
+    finally{loginButton.disabled = false;loginButton.innerHTML = '<i class="fa-solid fa-unlock"></i> Unlock Admin';}
 }
 
 let _admTouchUntil = 0;
@@ -644,28 +513,14 @@ function showAdminContent(){
 }
 
 async function refreshAll(){
-    loadStats(); loadSquads(); loadProxies(); loadLogs(); loadEngineSettings(); loadCoupons(); loadLicenses(); loadUsers(); loadNotices(); loadHistory();
-    if(_isOwner) loadOwnerSignupCredits();
+    loadStats(); loadSquads(); loadLogs(); loadEngineSettings(); loadCoupons(); loadUsers(); loadNotices(); loadHistory();
 }
 
 async function checkSession(){
     try{
         const r = await fetch("/api/auth/me");
         const d = await r.json();
-        if(d.ok && d.is_admin){
-            setRoleBadge(d.role || (d.is_owner ? "OWNER" : "ADMIN"), d.is_owner);
-            showAdminContent();
-            return;
-        }
-    }catch(e){}
-    try{
-        const tg = window.Telegram && window.Telegram.WebApp;
-        if(tg && tg.initData){
-            tg.ready(); tg.expand();
-            const r2 = await fetch("/api/auth/tg_admin", {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({init_data: tg.initData})});
-            const d2 = await r2.json();
-            if(d2.ok){ setRoleBadge(d2.role || "ADMIN", d2.is_owner); showAdminContent(); }
-        }
+        if(d.ok && d.is_admin) showAdminContent();
     }catch(e){}
 }
 
@@ -674,19 +529,12 @@ async function loadStats(){
         const r = await fetch("/api/admin/stats");
         const d = await r.json();
         if(!d.ok) return;
-        if(d.role || d.is_owner !== undefined) setRoleBadge(d.role, d.is_owner);
         document.getElementById("st-users").innerText = d.total_users;
         document.getElementById("st-credits").innerText = d.total_credits;
         document.getElementById("st-bots").innerText = `${d.online_bots||0}/${d.total_bots||0}`;
         document.getElementById("st-matches").innerText = d.active_matches || 0;
         document.getElementById("st-glory").innerText = Number(d.total_glory||0).toLocaleString();
         document.getElementById("st-coupons").innerText = d.total_coupons;
-        if(d.is_owner && d.signup_credits !== undefined){
-            const curEl = document.getElementById("owner-cur-signup");
-            const inpEl = document.getElementById("owner-signup-val");
-            if(curEl) curEl.innerText = d.signup_credits;
-            if(inpEl && document.activeElement !== inpEl) inpEl.value = d.signup_credits;
-        }
     }catch(e){}
 }
 
@@ -741,7 +589,7 @@ async function loadSquads(){
             const cName = (t.clan_info && t.clan_info.clan_name) || t.clan_name || ("Guild " + (t.clan_id||""));
             return `<div class="row" style="flex-wrap:wrap;gap:10px">
                 <div style="flex:1;min-width:180px">
-                    <div class="user-name">#${esc(gid)} · ${esc(cName)} <span style="color:#b8b8b8;font-size:10px">[${esc(t.region||"BD")}]</span></div>
+                    <div class="user-name">#${esc(gid)} · ${esc(cName)} <span style="color:#ecd084;font-size:10px">[${esc(t.region||"BD")}]</span></div>
                     <div class="row-meta">${t.alive_bots||0}/${t.count||4} bots · <b>${t.active_matches||0}</b> live · <b>${t.matches_played||0}</b> done · Guild: <b>${Number(t.group_glory||0).toLocaleString()} G</b></div>
                 </div>
                 <div class="adm-acts">
@@ -782,21 +630,23 @@ async function loadEngineSettings(){
         setIfIdle("eng-idle", d.match_idle_timeout);
         setIfIdle("eng-search", d.match_search_timeout);
         setIfIdle("eng-ttl", d.token_cache_ttl);
+        if(d.new_match_delay !== undefined) setIfIdle("eng-delay", d.new_match_delay);
     }catch(e){}
 }
 
 async function saveEngineSettings(){
     const payload = {
         max_concurrent_matches: parseInt(document.getElementById("eng-conc").value || "0", 10),
-        match_idle_timeout: parseFloat(document.getElementById("eng-idle").value || "15"),
-        match_search_timeout: parseFloat(document.getElementById("eng-search").value || "28"),
+        match_idle_timeout: parseFloat(document.getElementById("eng-idle").value || "22"),
+        match_search_timeout: parseFloat(document.getElementById("eng-search").value || "45"),
         token_cache_ttl: parseInt(document.getElementById("eng-ttl").value || "21600", 10),
+        new_match_delay: parseFloat(document.getElementById("eng-delay").value || "2"),
     };
     const msg = document.getElementById("eng-msg");
     try{
         const r = await fetch("/api/admin/settings", {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify(payload)});
         const d = await r.json();
-        if(d.ok){ msg.className="msg ok"; msg.innerText="Settings saved & applied live!"; toast("Engine settings saved", "success"); }
+        if(d.ok){ msg.className="msg ok"; msg.innerText="Settings applied live!"; toast("Engine settings updated", "success"); }
         else { msg.className="msg err"; msg.innerText=d.error||"Failed"; }
     }catch(e){ toast("Network error", "error"); }
 }
@@ -937,108 +787,6 @@ async function clearUsedCoupons(){
     }catch(e){ toast("Failed", "error"); }
 }
 
-let _licFilter = "all";
-function setLicFilter(mode, btn){
-    _licFilter = mode;
-    document.querySelectorAll("[data-lf]").forEach(b=>b.classList.remove("active"));
-    if(btn) btn.classList.add("active");
-    loadLicenses();
-}
-function licStatus(l){
-    const now = Date.now() / 1000;
-    if(l.revoked) return "revoked";
-    if(l.activated_at == null) return "unused";
-    if(l.expires_at && now >= l.expires_at) return "expired";
-    return "active";
-}
-function licWhen(l){
-    if(l.activated_at == null) return (l.days ? l.days + " days" : "lifetime") + " \u00b7 starts on first use";
-    if(!l.expires_at) return "lifetime";
-    const left = Math.max(0, Math.ceil((l.expires_at - Date.now() / 1000) / 86400));
-    return new Date(l.expires_at * 1000).toISOString().slice(0, 10) + " (" + left + "d left)";
-}
-async function loadLicenses(){
-    try{
-        const r = await fetch("/api/admin/licenses");
-        const d = await r.json();
-        const box = document.getElementById("licenses-box");
-        let list = d.ok ? (d.licenses || []) : [];
-        if(_licFilter !== "all") list = list.filter(l=>licStatus(l) === _licFilter);
-        if(!list.length){ box.innerHTML = '<div class="empty"><i class="fa-solid fa-key"></i>No matching keys</div>'; return; }
-        box.innerHTML = list.map(l => {
-            const st = licStatus(l);
-            const k = esc(l.key);
-            return `
-            <div class="row" style="flex-wrap:wrap">
-                <div style="flex:1;min-width:190px">
-                    <div class="row-code">${k}</div>
-                    <div class="row-meta"><span><b>${st.toUpperCase()}</b></span><span>${esc(licWhen(l))}</span>
-                        ${l.credits ? `<span><b>${l.credits}</b> credits</span>` : ""}
-                        <span>Devices <b>${(l.devices||[]).length}/${l.max_devices||1}</b></span>
-                        ${l.note ? `<span>${esc(l.note)}</span>` : ""}
-                    </div>
-                    ${(l.devices||[]).length ? `<div class="row-meta" style="flex-wrap:wrap;gap:6px;margin-top:6px">${(l.devices||[]).map(d => `<span>${esc(devLabel(d.id))} <button class="adm-sm danger" title="Remove this device" onclick="licDevRemove('${k}','${esc(d.id)}')">&times;</button></span>`).join("")}</div>` : ""}
-                </div>
-                <div class="adm-acts">
-                    <button class="adm-sm" onclick="copyCode('${k}')"><i class="fa-solid fa-copy"></i>Copy</button>
-                    <button class="adm-sm" onclick="licAction('${k}','extend',30)">+30d</button>
-                    <button class="adm-sm" title="One more device slot" onclick="licSlots('${k}',${(l.max_devices||1)+1})">Slots +</button>
-                    ${(l.max_devices||1) > 1 ? `<button class="adm-sm" title="One less device slot" onclick="licSlots('${k}',${(l.max_devices||1)-1})">Slots &minus;</button>` : ""}
-                    ${(l.devices||[]).length ? `<button class="adm-sm" onclick="licAction('${k}','reset_bind')">Unlink all</button>` : ""}
-                    <button class="adm-sm ${l.revoked ? "" : "danger"}" onclick="licAction('${k}','${l.revoked ? "unrevoke" : "revoke"}')">${l.revoked ? "Restore" : "Revoke"}</button>
-                    <button class="adm-sm danger" onclick="licAction('${k}','delete')"><i class="fa-solid fa-trash"></i></button>
-                </div>
-            </div>`;
-        }).join("");
-    }catch(e){}
-}
-async function createLicense(){
-    const days = parseInt(document.getElementById("lc-days").value, 10);
-    const credits = parseInt(document.getElementById("lc-credits").value, 10) || 0;
-    const count = Math.max(1, Math.min(50, parseInt(document.getElementById("lc-count").value, 10) || 1));
-    const note = document.getElementById("lc-note").value.trim();
-    const max_devices = Math.max(1, Math.min(20, parseInt(document.getElementById("lc-devices").value, 10) || 1));
-    const msg = document.getElementById("lc-msg");
-    msg.className = "msg";
-    if(isNaN(days) || days < 0){ toast("Days must be 0 or more", "error"); return; }
-    try{
-        const r = await fetch("/api/admin/license/create", {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({days, credits, count, note, max_devices})});
-        const d = await r.json();
-        if(d.ok){
-            msg.className = "msg ok";
-            msg.innerHTML = "\u2705 Created <b>" + d.keys.length + "</b> key(s) <button class=\"adm-sm\" type=\"button\" style=\"margin-left:8px\" onclick=\"copyCode('" + esc(d.keys.join("\\n")) + "')\">Copy all</button><div style=\"margin-top:8px;font:700 12px JetBrains Mono,monospace;word-break:break-all\">" + d.keys.map(esc).join("<br>") + "</div>";
-            toast("Created " + d.keys.length + " key(s)", "success");
-            loadLicenses();
-        } else { msg.className = "msg err"; msg.innerText = "\u274c " + (d.error || "Failed"); }
-    }catch(e){ toast("Network error", "error"); }
-}
-function devLabel(id){
-    id = String(id || "");
-    return id.startsWith("tg:") ? "TG " + id.slice(3) : id.startsWith("web:") ? "Browser " + id.slice(4, 10) : id;
-}
-async function licPost(payload){
-    try{
-        const r = await fetch("/api/admin/license/action", {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify(payload)});
-        const d = await r.json();
-        toast(d.ok ? "Done" : (d.error || "Failed"), d.ok ? "success" : "error");
-        loadLicenses();
-    }catch(e){ toast("Network error", "error"); }
-}
-function licSlots(key, n){ licPost({key, action:"set_devices", max_devices:n}); }
-async function licDevRemove(key, device_id){
-    if(!(await adminConfirm("Remove device", "Remove " + devLabel(device_id) + " from this key? It will be logged out."))) return;
-    licPost({key, action:"remove_device", device_id});
-}
-async function licAction(key, action, days){
-    if(action === "delete" && !(await adminConfirm("Delete key", "Delete " + key + " permanently?"))) return;
-    try{
-        const r = await fetch("/api/admin/license/action", {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({key, action, days: days || 0})});
-        const d = await r.json();
-        toast(d.ok ? "Done" : (d.error || "Failed"), d.ok ? "success" : "error");
-        loadLicenses();
-    }catch(e){ toast("Network error", "error"); }
-}
-
 async function loadCoupons(){
     try{
         const r = await fetch("/api/admin/coupons");
@@ -1126,8 +874,8 @@ async function loadUsers(){
         if(!d.ok || !d.users || !d.users.length){ box.innerHTML = '<div class="empty"><i class="fa-solid fa-users"></i>No users yet</div>'; return; }
         box.innerHTML = d.users.map(u => `
             <div class="row" style="flex-wrap:wrap;gap:10px">
-                <div style="flex:1;min-width:150px"><div class="user-name">${esc(u.tg_name || u.username)} <span style="color:#b8b8b8;font-family:JetBrains Mono,monospace;font-size:12px">(${u.credits} cr)</span></div>
-                    <div class="user-meta">${u.tg_id ? "TG " + esc(u.tg_id) + " \u2022 " : ""}${esc(u.username)} \u2022 ${(u.guilds||[]).length} squads launched</div></div>
+                <div style="flex:1;min-width:150px"><div class="user-name">${esc(u.username)} <span style="color:#ecd084;font-family:JetBrains Mono,monospace;font-size:12px">(${u.credits} cr)</span></div>
+                    <div class="user-meta">${(u.guilds||[]).length} squads launched</div></div>
                 <div class="adm-acts">
                     <button class="adm-sm gold" type="button" onclick="admQuickCredit('${esc(u.username)}',10)">+10</button>
                     <button class="adm-sm" type="button" onclick="admQuickCredit('${esc(u.username)}',-10)">-10</button>
@@ -1187,6 +935,5 @@ document.getElementById("pw-toggle").addEventListener("click",()=>{
     password.type=visible?"text":"password";button.setAttribute("aria-pressed",String(visible));button.setAttribute("aria-label",visible?"Hide password":"Show password");button.innerHTML=visible?'<i class="fa-solid fa-eye-slash"></i>':'<i class="fa-solid fa-eye"></i>';
 });
 </script>
-<div class="mx-owner-credit">MATRIX GLORY BOT &middot; Owner <a href="https://t.me/Sakin6ix9ine" target="_blank" rel="noopener">Sakin Sixnine</a></div>
 </body>
 </html>
